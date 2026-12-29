@@ -17,7 +17,9 @@ FileMost is a cross-platform file-transfer app for Android, Linux and Windows.
 
 Internet transfers are cloud-relayed: the sender uploads to a private cloud bucket and the recipient downloads from it. Devices do not need to be on the same Wi-Fi network. This is not peer-to-peer WebRTC.
 
-The app currently enforces a **50 MiB limit per file** to match the Supabase Free-plan upload ceiling. Larger files need a larger configured project limit and a matching app/schema limit, or a separately implemented peer-to-peer transport. The cloud upload is not resumable yet; keep the app open during a transfer.
+Email sign-in uses a six-digit one-time code sent to the address entered in the app (Gmail addresses work like any other email address). This is email OTP, not a separate Google OAuth button. The Supabase email template and SMTP delivery must be configured before real users can receive codes.
+
+The app currently enforces a **50 MB limit per file** to match the Supabase Free-plan upload ceiling. Larger files need a larger configured project limit and a matching app/schema limit, or a separately implemented peer-to-peer transport. The cloud upload is not resumable yet; keep the app open during a transfer.
 
 ## Backend setup required
 
