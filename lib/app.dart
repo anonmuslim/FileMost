@@ -861,7 +861,7 @@ class _ReceivePageState extends State<ReceivePage> {
       for (final item in items) {
         final id = item['id'] as String;
         if (_seen.contains(id)) continue;
-        final path = await _service.downloadAndSave(item);
+        final path = await _service.downloadAndSave(session.id, item);
         _seen.add(id);
         if (mounted) {
           setState(() => _saved.insert(0, path.split(Platform.pathSeparator).last));
