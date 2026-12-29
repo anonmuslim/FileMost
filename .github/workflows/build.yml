@@ -37,12 +37,17 @@ jobs:
           source = manifest.read_text(encoding="utf-8")
           if "<application" not in source:
               raise SystemExit("Android manifest has no application element")
-          if "android.permission.CAMERA" not in source:
-              source = source.replace(
-                  "<application",
-                  '<uses-permission android:name="android.permission.CAMERA" />\n    <application',
-                  1,
-              )
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+          ]
+          for permission in permissions:
+              if permission not in source:
+                  source = source.replace(
+                      "<application",
+                      f'<uses-permission android:name="{permission}" />\\n    <application',
+                      1,
+                  )
           if "android:usesCleartextTraffic=" not in source:
               source = source.replace(
                   "<application",
