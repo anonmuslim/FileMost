@@ -380,11 +380,15 @@ class LanTransferService {
   }
 
   static Future<void> sendFile(
-    TransferTarget target,
-    File file, {
+    TransferTarget target, {
+    required String name,
+    required int length,
+    required Stream<List<int>> fileStream,
     void Function(double progress)? onProgress,
   }) async {
-    final length = await file.length();
+    if (length < 0) {
+      throw const FormatException('Не удалось определить размер файла.');
+    }
     if (length > 8 * 1024 * 1024 * 1024) {
       throw const FormatException('Файл превышает лимит 8 ГБ.');
     }
@@ -392,9 +396,6 @@ class LanTransferService {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     try {
-      final name = file.uri.pathSegments.isEmpty
-          ? 'file'
-          : Uri.decodeComponent(file.uri.pathSegments.last);
       final uri = target.baseUri.replace(
         path: '/api/upload',
         queryParameters: {
@@ -407,7 +408,7 @@ class LanTransferService {
       request.contentLength = length;
 
       var sent = 0;
-      final stream = file.openRead().transform(
+      final countedStream = fileStream.transform(
         StreamTransformer<List<int>, List<int>>.fromHandlers(
           handleData: (chunk, sink) {
             sent += chunk.length;
@@ -416,7 +417,7 @@ class LanTransferService {
           },
         ),
       );
-      await request.addStream(stream);
+      await request.addStream(countedStream);
       final response = await request.close();
       final responseText = await utf8.decoder.bind(response).join();
       if (response.statusCode != HttpStatus.ok) {
