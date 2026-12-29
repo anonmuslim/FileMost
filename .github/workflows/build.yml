@@ -51,16 +51,17 @@ jobs:
           manifest.write_text(source, encoding="utf-8")
           PY
       - run: flutter pub get
-      - name: Check cloud configuration
+      - name: Run unit tests
+        run: flutter test
+      - name: Require cloud configuration for a usable APK
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
-            echo "::warning::Supabase secrets are not configured. This APK will show the cloud setup screen."
+            echo "::error::Cloud is not configured. Add SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY before building a usable APK."
+            exit 1
           fi
-      - name: Run unit tests
-        run: flutter test
       - name: Build Android APK
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -94,6 +95,15 @@ jobs:
           flutter create --platforms=linux --project-name=filemost --org=app.filemost _platform_bootstrap
           cp -a _platform_bootstrap/linux ./linux
       - run: flutter pub get
+      - name: Require cloud configuration
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::Cloud is not configured. Add SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY."
+            exit 1
+          fi
       - name: Build Linux bundle
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -124,6 +134,16 @@ jobs:
           flutter create --platforms=windows --project-name=filemost --org=app.filemost _platform_bootstrap
           Copy-Item -Recurse _platform_bootstrap/windows ./windows
       - run: flutter pub get
+      - name: Require cloud configuration
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -or [string]::IsNullOrWhiteSpace($env:SUPABASE_PUBLISHABLE_KEY)) {
+            Write-Error "Cloud is not configured. Add SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY."
+            exit 1
+          }
       - name: Build Windows bundle
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
