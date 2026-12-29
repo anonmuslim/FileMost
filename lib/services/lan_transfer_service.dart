@@ -35,9 +35,9 @@ class TransferTarget {
       host = uri.queryParameters['host'] ?? '';
       port = int.tryParse(uri.queryParameters['port'] ?? '');
       token = uri.queryParameters['token'];
-    } else if (uri.scheme == 'http' || uri.scheme == 'https') {
+    } else if (uri.scheme == 'http') {
       host = uri.host;
-      port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+      port = uri.hasPort ? uri.port : 80;
       token = uri.queryParameters['token'];
     } else {
       throw const FormatException(
@@ -212,13 +212,15 @@ class LanTransferService {
         'error': 'Метод не найден.',
       });
     } catch (error) {
-      if (!response.headersSent) {
+      try {
         await _reply(response, HttpStatus.internalServerError, {
           'ok': false,
           'error': 'Не удалось сохранить данные: $error',
         });
-      } else {
-        await response.close();
+      } catch (_) {
+        try {
+          await response.close();
+        } catch (_) {}
       }
     }
   }
@@ -239,7 +241,11 @@ class LanTransferService {
       }
       await sink.flush();
       await sink.close();
-      return _SavedFile(output.path, output.uri.pathSegments.last, total);
+      return _SavedFile(
+        output.path,
+        output.path.split(Platform.pathSeparator).last,
+        total,
+      );
     } catch (_) {
       await sink.close();
       if (await output.exists()) await output.delete();
