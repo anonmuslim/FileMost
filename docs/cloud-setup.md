@@ -8,21 +8,19 @@ Create a project in the Supabase dashboard. In Project Settings → API, copy:
 - Project URL
 - Publishable key (the client key; not the secret/service-role key)
 
-In the GitHub repository settings, add these Actions secrets:
-- `SUPABASE_URL`
-- `SUPABASE_PUBLISHABLE_KEY`
-- `SUPABASE_ACCESS_TOKEN` (Supabase account access token for deployment)
+In the GitHub repository settings, add these Actions secrets for backend deployment:
+- `SUPABASE_ACCESS_TOKEN` (Supabase account access token)
 - `SUPABASE_PROJECT_ID` (the project reference shown in the dashboard URL)
 - `SUPABASE_DB_PASSWORD` (the database password chosen when the project was created)
-- `PAIRING_CODE_PEPPER` (a long random server-only secret; create it in a password manager or with a trusted random generator)
+- `PAIRING_CODE_PEPPER` (a long random server-only secret)
 
-Every new Android/Linux/Windows build will include only the two public client settings. The remaining four values are used only by the manual backend-deployment workflow and are never passed to Flutter.
+The Project URL and Publishable key are entered once in the FileMost app on first launch. Optionally add them as `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` build secrets to preconfigure your own builds. These two values are public client configuration; the other four values must remain server-side.
 
 ## 2. Deploy the database and Edge Functions
 
 Open the GitHub repository → Actions → **Deploy FileMost cloud backend** → Run workflow. The workflow applies the SQL migration, sets `PAIRING_CODE_PEPPER` as a server-side Supabase secret, and deploys both pairing functions.
 
-The migration creates the transfer-session tables, access policies, a pairing-attempt throttle, and the private `filemost-transfers` bucket. The bucket and app currently limit each file to 50 MiB.
+The migration creates the transfer-session tables, access policies, a pairing-attempt throttle, and the private `filemost-transfers` bucket. The bucket and app currently limit each file to 50 MB (decimal).
 
 ## 3. Configure email codes
 
@@ -42,17 +40,17 @@ The workflow uses the Supabase CLI in GitHub Actions. It also uses the project's
 
 ## 4. Build and verify
 
-After the two GitHub Actions secrets and the Supabase backend are configured, run the **Build FileMost** workflow with `workflow_dispatch` or push a commit. Download the new APK artifact. It is ready for cloud login only when the build contains the project URL and publishable key and the Supabase SQL + Edge Functions have been deployed.
+After the Supabase project, SQL migration, Edge Functions, and SMTP are configured, run the **Build FileMost** workflow with `workflow_dispatch` or push a commit. Download and install the APK. On first launch enter the Project URL and Publishable key from Project Settings → API Keys. Rebuilding is not required when these two public settings are entered in the app.
 
 Test with two accounts/devices on different networks:
 1. Sign in on both using the email code.
 2. On the receiving device tap **Получить** and share the six-digit code.
-3. On the sending device tap **Отправить**, enter the code, choose a file smaller than 50 MiB and send it.
+3. On the sending device tap **Отправить**, enter the code, choose a file smaller than 50 MB and send it.
 4. Keep the receiving screen open until the file appears.
 
 ## Current limitations
 
-- 50 MiB maximum per file.
+- 50 MB maximum per file.
 - Cloud relay, not peer-to-peer WebRTC.
 - The receiver screen must stay open while waiting for downloads.
 - Uploads are not resumable yet.
