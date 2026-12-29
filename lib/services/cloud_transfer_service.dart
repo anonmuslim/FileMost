@@ -156,13 +156,21 @@ class CloudTransferService {
     }
   }
 
-  Future<String> downloadAndSave(Map<String, dynamic> item) async {
+  Future<String> downloadAndSave(String sessionId, Map<String, dynamic> item) async {
     final path = item['storage_path'] as String;
     final name = safeFilename(item['file_name'] as String? ?? 'file');
     final bytes = await _client.storage.from(bucket).download(path);
     final directory = await _receiveDirectory();
     final output = await _uniqueFile(directory, name);
     await output.writeAsBytes(bytes, flush: true);
+
+    // Remove the cloud copy once the receiver has a complete local copy.
+    await _client.from('transfer_items').delete().eq('id', item['id']);
+    try {
+      await _client.storage.from(bucket).remove([path]);
+    } catch (_) {
+      // The local copy is safe; an orphaned object can be cleaned later.
+    }
     return output.path;
   }
 
