@@ -10,9 +10,8 @@ class AppConfig {
 
   static bool get isConfigured =>
       supabaseUrl.startsWith('https://') &&
-      supabasePublishableKey.startsWith('sb_publishable_') ||
-      supabaseUrl.startsWith('https://') &&
-          supabasePublishableKey.startsWith('eyJ');
+      (supabasePublishableKey.startsWith('sb_publishable_') ||
+          supabasePublishableKey.startsWith('eyJ'));
 
   static Future<void> load() async {
     final preferences = await SharedPreferences.getInstance();
