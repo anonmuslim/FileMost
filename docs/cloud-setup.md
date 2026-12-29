@@ -11,16 +11,18 @@ Create a project in the Supabase dashboard. In Project Settings → API, copy:
 In the GitHub repository settings, add these Actions secrets:
 - `SUPABASE_URL`
 - `SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_ACCESS_TOKEN` (Supabase account access token for deployment)
+- `SUPABASE_PROJECT_ID` (the project reference shown in the dashboard URL)
+- `SUPABASE_DB_PASSWORD` (the database password chosen when the project was created)
+- `PAIRING_CODE_PEPPER` (a long random server-only secret; create it in a password manager or with a trusted random generator)
 
-Every new Android/Linux/Windows build will then include these two public client settings. The publishable key is designed for client applications; database and storage access is still restricted by RLS.
+Every new Android/Linux/Windows build will include only the two public client settings. The remaining four values are used only by the manual backend-deployment workflow and are never passed to Flutter.
 
-## 2. Create the tables and private bucket
+## 2. Deploy the database and Edge Functions
 
-Open the project's SQL Editor. Copy and run the complete file:
+Open the GitHub repository → Actions → **Deploy FileMost cloud backend** → Run workflow. The workflow applies the SQL migration, sets `PAIRING_CODE_PEPPER` as a server-side Supabase secret, and deploys both pairing functions.
 
-`supabase/migrations/202612290001_filemost_cloud.sql`
-
-It creates the transfer-session tables, access policies, a pairing-attempt throttle, and the private `filemost-transfers` bucket. The bucket and app currently limit each file to 50 MiB.
+The migration creates the transfer-session tables, access policies, a pairing-attempt throttle, and the private `filemost-transfers` bucket. The bucket and app currently limit each file to 50 MiB.
 
 ## 3. Configure email codes
 
@@ -36,21 +38,9 @@ Set the email OTP length to 6 digits in Authentication settings. Supabase's OTP 
 
 For production delivery, configure your own SMTP provider in the Supabase Auth settings. The built-in test email service is rate-limited and is not intended for public production use.
 
-## 4. Set server-only secrets and deploy functions
+The workflow uses the Supabase CLI in GitHub Actions. It also uses the project's database password to apply the migration. Supabase provides the project URL, anonymous key, and service-role key to Edge Functions. Never pass the service-role key to Flutter and never put it in the app-build secrets.
 
-Install the Supabase CLI on a trusted computer, authenticate, and link this repository to the project:
-
-```sh
-supabase login
-supabase link --project-ref YOUR_PROJECT_REF
-supabase secrets set PAIRING_CODE_PEPPER="$(openssl rand -hex 32)"
-supabase functions deploy create-pairing
-supabase functions deploy join-pairing
-```
-
-The functions also use the project URL, anonymous key, and service-role key from the Supabase Edge Function environment. Never pass the service-role key to Flutter and never put it in GitHub build secrets.
-
-## 5. Build and verify
+## 4. Build and verify
 
 After the two GitHub Actions secrets and the Supabase backend are configured, run the **Build FileMost** workflow with `workflow_dispatch` or push a commit. Download the new APK artifact. It is ready for cloud login only when the build contains the project URL and publishable key and the Supabase SQL + Edge Functions have been deployed.
 
