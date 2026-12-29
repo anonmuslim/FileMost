@@ -25,11 +25,7 @@ The app currently enforces a **50 MB limit per file** to match the Supabase Free
 
 A successful Flutter build does not by itself activate the cloud service. Create a Supabase project and complete the steps in [docs/cloud-setup.md](docs/cloud-setup.md).
 
-The Android, Linux and Windows builds read two compile-time values:
-- `SUPABASE_URL`
-- `SUPABASE_PUBLISHABLE_KEY`
-
-Add them as GitHub Actions repository secrets so new builds contain the public project configuration. If these values are absent, the app opens a setup screen rather than pretending cloud transfer is available.
+The Android, Linux and Windows builds can be created without backend secrets. On first launch, enter the Supabase Project URL and Publishable key in the app; the settings are saved on that device. Optionally provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build secrets to preconfigure your own builds. The database, Edge Functions, and SMTP still need a one-time deployment; see [docs/cloud-setup.md](docs/cloud-setup.md).
 
 ## Build targets
 
