@@ -273,8 +273,7 @@ class _EmailCodePageState extends State<_EmailCodePage> {
                 const _Brand(),
                 const SizedBox(height: 30),
                 const Text(
-                  'Файлы рядом.
-Даже через интернет.',
+                  'Файлы рядом.\nДаже через интернет.',
                   style: TextStyle(
                     color: _ink,
                     fontSize: 34,
@@ -533,15 +532,12 @@ class _SendPageState extends State<SendPage> {
 
   Future<void> _pickFiles() async {
     try {
-      final result = await FilePicker.pickFiles(
-        allowMultiple: true,
-        withData: false,
-      );
-      if (result == null || !mounted) return;
+      final result = await FilePicker.pickFiles();
+      if (result.isEmpty || !mounted) return;
       setState(() {
         _files
           ..clear()
-          ..addAll(result.files);
+          ..addAll(result);
         _error = null;
       });
     } catch (error) {
@@ -731,7 +727,7 @@ class _SendPageState extends State<SendPage> {
                                 ),
                               ),
                               Text(
-                                _formatBytes(file.size),
+                                _formatBytes(file.lengthSync() ?? 0),
                                 style: const TextStyle(color: _muted, fontSize: 11),
                               ),
                             ],
