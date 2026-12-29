@@ -28,7 +28,32 @@ jobs:
         run: |
           flutter create --platforms=android --project-name=filemost --org=app.filemost _platform_bootstrap
           cp -a _platform_bootstrap/android ./android
+      - name: Configure camera permission and local-network HTTP
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text(encoding="utf-8")
+          if "<application" not in source:
+              raise SystemExit("Android manifest has no application element")
+          if "android.permission.CAMERA" not in source:
+              source = source.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.CAMERA" />\n    <application',
+                  1,
+              )
+          if "android:usesCleartextTraffic=" not in source:
+              source = source.replace(
+                  "<application",
+                  '<application android:usesCleartextTraffic="true"',
+                  1,
+              )
+          manifest.write_text(source, encoding="utf-8")
+          PY
       - run: flutter pub get
+      - name: Run unit tests
+        run: flutter test
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
