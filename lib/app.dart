@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_config.dart';
 import 'services/cloud_transfer_service.dart';
 
 const _ink = Color(0xFF172235);
@@ -14,8 +15,15 @@ const _blue = Color(0xFF356AE6);
 const _bg = Color(0xFFF4F7FC);
 const _line = Color(0xFFE5EAF2);
 
-class FileMostApp extends StatelessWidget {
+class FileMostApp extends StatefulWidget {
   const FileMostApp({super.key});
+
+  @override
+  State<FileMostApp> createState() => _FileMostAppState();
+}
+
+class _FileMostAppState extends State<FileMostApp> {
+  void _configured() => setState(() {});
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +97,9 @@ class FileMostApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const _AuthGate(),
+      home: AppConfig.isConfigured
+          ? const _AuthGate()
+          : _ConfigurationPage(onConfigured: _configured),
     );
   }
 }
@@ -111,17 +121,50 @@ class _AuthGate extends StatelessWidget {
   }
 }
 
-class AppConfig {
-  static const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-  static const supabasePublishableKey =
-      String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
-  static bool get isConfigured =>
-      supabaseUrl.startsWith('https://') &&
-      supabasePublishableKey.isNotEmpty;
+class _ConfigurationPage extends StatefulWidget {
+  const _ConfigurationPage({required this.onConfigured});
+
+  final VoidCallback onConfigured;
+
+  @override
+  State<_ConfigurationPage> createState() => _ConfigurationPageState();
 }
 
-class _ConfigurationPage extends StatelessWidget {
-  const _ConfigurationPage();
+class _ConfigurationPageState extends State<_ConfigurationPage> {
+  final _url = TextEditingController();
+  final _key = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await AppConfig.save(_url.text, _key.text);
+      await Supabase.initialize(
+        url: AppConfig.supabaseUrl,
+        publishableKey: AppConfig.supabasePublishableKey,
+      );
+      if (!mounted) return;
+      widget.onConfigured();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString().replaceFirst('FormatException: ', '');
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -129,46 +172,118 @@ class _ConfigurationPage extends StatelessWidget {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: _Surface(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    _Brand(),
-                    SizedBox(height: 24),
-                    Text(
-                      'Облачная часть ещё не подключена',
-                      style: TextStyle(
-                        color: _ink,
-                        fontSize: 23,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    SizedBox(height: 10),
-                    Text(
-                      'Для входа по почте и передачи файлов через интернет '
-                      'нужно создать проект Supabase, применить SQL из '
-                      'supabase/migrations и добавить SUPABASE_URL и '
-                      'SUPABASE_PUBLISHABLE_KEY в секреты GitHub Actions. '
-                      'После этого сборка получит настройки облака.',
-                      style: TextStyle(color: _muted, height: 1.55),
-                    ),
-                    SizedBox(height: 16),
-                    Text(
-                      'Не вставляй сюда пароли или секретные серверные ключи. '
-                      'Ключ service_role никогда не должен попадать в приложение.',
-                      style: TextStyle(
-                        color: Color(0xFF9B5B19),
-                        height: 1.45,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(22),
+              children: [
+                const _Brand(),
+                const SizedBox(height: 28),
+                const Text(
+                  'Подключим FileMost',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 9),
+                const Text(
+                  'Для входа по почте и передачи файлов через интернет '
+                  'нужен собственный проект Supabase. Эти два публичных '
+                  'параметра можно сохранить прямо в приложении — пересобирать APK не придётся.',
+                  style: TextStyle(color: _muted, height: 1.5),
+                ),
+                const SizedBox(height: 20),
+                _Surface(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'URL проекта',
+                        style: TextStyle(color: _ink, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _url,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(
+                          hintText: 'https://xxxxxxxx.supabase.co',
+                          prefixIcon: Icon(Icons.link_rounded),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Publishable key',
+                        style: TextStyle(color: _ink, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _key,
+                        minLines: 2,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          hintText: 'sb_publishable_...',
+                          prefixIcon: Icon(Icons.key_rounded),
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: const TextStyle(color: Color(0xFFB42318)),
+                        ),
+                      ],
+                      const SizedBox(height: 17),
+                      FilledButton(
+                        onPressed: _saving ? null : _save,
+                        child: _saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Сохранить и продолжить'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 15),
+                _Surface(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      Text(
+                        'Где взять эти данные?',
+                        style: TextStyle(color: _ink, fontWeight: FontWeight.w900),
+                      ),
+                      SizedBox(height: 7),
+                      Text(
+                        'В Supabase открой Project Settings → API Keys. '
+                        'Скопируй Project URL и Publishable key. '
+                        'Перед этим владелец проекта должен развернуть SQL и '
+                        'Edge Functions по инструкции в репозитории и настроить SMTP.',
+                        style: TextStyle(color: _muted, height: 1.5),
+                      ),
+                      SizedBox(height: 10),
+                      Text(
+                        'Важно: не вводи сюда пароль базы, Access Token или service_role / secret key. '
+                        'Приложению нужен только публичный ключ.',
+                        style: TextStyle(
+                          color: Color(0xFF9B5B19),
+                          height: 1.45,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
