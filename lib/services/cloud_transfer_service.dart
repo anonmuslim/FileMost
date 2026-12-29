@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -77,14 +78,14 @@ class CloudTransferService {
 
   Future<void> sendFile({
     required String sessionId,
-    required File file,
+    required Uint8List bytes,
     required String fileName,
   }) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) {
       throw const FormatException('Сначала войдите в аккаунт.');
     }
-    final length = await file.length();
+    final length = bytes.length;
     if (length > maxFileBytes) {
       throw const FormatException(
         'Для интернет-передачи лимит одного файла — 50 МБ. '
@@ -93,9 +94,9 @@ class CloudTransferService {
     }
     final safeName = safeFilename(fileName);
     final path = '$sessionId/${_randomId()}_$safeName';
-    await _client.storage.from(bucket).upload(
+    await _client.storage.from(bucket).uploadBinary(
           path,
-          file,
+          bytes,
           fileOptions: const FileOptions(
             cacheControl: '3600',
             upsert: false,
