@@ -344,15 +344,12 @@ class _SendPageState extends State<SendPage> {
 
   Future<void> _pickFiles() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        allowMultiple: true,
-        withData: false,
-      );
-      if (result == null || !mounted) return;
+      final result = await FilePicker.pickFiles();
+      if (result.isEmpty || !mounted) return;
       setState(() {
         _files
           ..clear()
-          ..addAll(result.files);
+          ..addAll(result);
         _error = null;
       });
     } catch (error) {
@@ -419,11 +416,6 @@ class _SendPageState extends State<SendPage> {
       _notice('Добавь файлы или введи текст для отправки.');
       return;
     }
-    if (_files.any((file) => file.path == null)) {
-      _notice('Один из файлов недоступен. Выбери его ещё раз.');
-      return;
-    }
-
     setState(() {
       _sending = true;
       _progress = 0;
@@ -444,9 +436,15 @@ class _SendPageState extends State<SendPage> {
       for (final item in _files) {
         if (!mounted) return;
         setState(() => _status = 'Отправляем ' + item.name + '…');
+        final length = item.lengthSync() ?? await item.length();
+        if (length == null) {
+          throw FormatException('Не удалось прочитать размер файла: ' + item.name);
+        }
         await LanTransferService.sendFile(
           target,
-          File(item.path!),
+          name: item.name,
+          length: length,
+          fileStream: item.readAsByteStream(),
           onProgress: (part) {
             if (mounted) setState(() => _progress = (completed + part) / total);
           },
@@ -604,9 +602,13 @@ class _SendPageState extends State<SendPage> {
                                         style: const TextStyle(
                                             fontWeight: FontWeight.w700,
                                             fontSize: 13)),
-                                    Text(_bytes(file.size),
-                                        style: const TextStyle(
-                                            color: _muted, fontSize: 11)),
+                                    Text(
+                                      file.lengthSync() == null
+                                          ? 'Размер не определён'
+                                          : _bytes(file.lengthSync()!),
+                                      style: const TextStyle(
+                                          color: _muted, fontSize: 11),
+                                    ),
                                   ],
                                 ),
                               ),
