@@ -84,6 +84,8 @@ class LanTransferService {
 
   Stream<ReceivedTransfer> get received => _received.stream;
   bool get isRunning => _server != null;
+  String? get host => _host;
+  int? get port => _port;
 
   String get pairingCode {
     final currentHost = _host;
