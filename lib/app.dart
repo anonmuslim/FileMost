@@ -1,39 +1,44 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:qr_flutter/qr_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'services/lan_transfer_service.dart';
+import 'services/cloud_transfer_service.dart';
 
-const _bg = Color(0xFF0B100D);
-const _panel = Color(0xFF141D17);
-const _panel2 = Color(0xFF1B2820);
-const _green = Color(0xFF78E0A1);
-const _muted = Color(0xFFA8B5AA);
-const _line = Color(0xFF2A3A2F);
+const _ink = Color(0xFF172235);
+const _muted = Color(0xFF68758A);
+const _blue = Color(0xFF356AE6);
+const _bg = Color(0xFFF4F7FC);
+const _line = Color(0xFFE5EAF2);
 
 class FileMostApp extends StatelessWidget {
   const FileMostApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: _green,
-      brightness: Brightness.dark,
-      surface: _panel,
-    );
     return MaterialApp(
       title: 'FileMost',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: scheme,
+        brightness: Brightness.light,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _blue,
+          brightness: Brightness.light,
+          surface: Colors.white,
+        ),
         scaffoldBackgroundColor: _bg,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: _bg,
+          foregroundColor: _ink,
+          surfaceTintColor: Colors.transparent,
+          centerTitle: false,
+        ),
         cardTheme: CardThemeData(
-          color: _panel,
+          color: Colors.white,
           elevation: 0,
           margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
@@ -41,15 +46,14 @@ class FileMostApp extends StatelessWidget {
             side: const BorderSide(color: _line),
           ),
         ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: _bg,
-          foregroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-        ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: _panel2,
-          hintStyle: const TextStyle(color: Colors.white38),
+          fillColor: const Color(0xFFF7F9FD),
+          hintStyle: const TextStyle(color: Color(0xFF9AA5B5)),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 17,
+          ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
             borderSide: const BorderSide(color: _line),
@@ -60,13 +64,13 @@ class FileMostApp extends StatelessWidget {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: _green, width: 1.4),
+            borderSide: const BorderSide(color: _blue, width: 1.5),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            backgroundColor: _green,
-            foregroundColor: const Color(0xFF092012),
+            backgroundColor: _blue,
+            foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             textStyle: const TextStyle(fontWeight: FontWeight.w800),
             shape: RoundedRectangleBorder(
@@ -76,7 +80,7 @@ class FileMostApp extends StatelessWidget {
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white,
+            foregroundColor: _ink,
             side: const BorderSide(color: _line),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
             shape: RoundedRectangleBorder(
@@ -85,7 +89,311 @@ class FileMostApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const HomePage(),
+      home: const _AuthGate(),
+    );
+  }
+}
+
+class _AuthGate extends StatelessWidget {
+  const _AuthGate();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AppConfig.isConfigured) return const _ConfigurationPage();
+    final client = Supabase.instance.client;
+    return StreamBuilder<AuthState>(
+      stream: client.auth.onAuthStateChange,
+      builder: (context, snapshot) {
+        final session = snapshot.data?.session ?? client.auth.currentSession;
+        return session == null ? const _EmailCodePage() : const HomePage();
+      },
+    );
+  }
+}
+
+class AppConfig {
+  static const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+  static const supabasePublishableKey =
+      String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+  static bool get isConfigured =>
+      supabaseUrl.startsWith('https://') &&
+      supabasePublishableKey.isNotEmpty;
+}
+
+class _ConfigurationPage extends StatelessWidget {
+  const _ConfigurationPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: _Surface(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    _Brand(),
+                    SizedBox(height: 24),
+                    Text(
+                      'Облачная часть ещё не подключена',
+                      style: TextStyle(
+                        color: _ink,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    SizedBox(height: 10),
+                    Text(
+                      'Для входа по почте и передачи файлов через интернет '
+                      'нужно создать проект Supabase, применить SQL из '
+                      'supabase/migrations и добавить SUPABASE_URL и '
+                      'SUPABASE_PUBLISHABLE_KEY в секреты GitHub Actions. '
+                      'После этого сборка получит настройки облака.',
+                      style: TextStyle(color: _muted, height: 1.55),
+                    ),
+                    SizedBox(height: 16),
+                    Text(
+                      'Не вставляй сюда пароли или секретные серверные ключи. '
+                      'Ключ service_role никогда не должен попадать в приложение.',
+                      style: TextStyle(
+                        color: Color(0xFF9B5B19),
+                        height: 1.45,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmailCodePage extends StatefulWidget {
+  const _EmailCodePage();
+
+  @override
+  State<_EmailCodePage> createState() => _EmailCodePageState();
+}
+
+class _EmailCodePageState extends State<_EmailCodePage> {
+  final _email = TextEditingController();
+  final _code = TextEditingController();
+  bool _sent = false;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendCode() async {
+    final email = _email.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = 'Проверь адрес электронной почты.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await Supabase.instance.client.auth.signInWithOtp(
+        email: email,
+        shouldCreateUser: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sent = true;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = _friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verifyCode() async {
+    final email = _email.text.trim();
+    final code = _code.text.trim();
+    if (code.length != 6) {
+      setState(() => _error = 'Введи шестизначный код из письма.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await Supabase.instance.client.auth.verifyOTP(
+        email: email,
+        token: code,
+        type: OtpType.email,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = _friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _friendlyError(Object error) {
+    final value = error.toString();
+    if (value.contains('rate limit')) {
+      return 'Слишком много запросов. Попробуй немного позже.';
+    }
+    return value.replaceFirst('AuthException: ', '');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(22),
+              children: [
+                const _Brand(),
+                const SizedBox(height: 30),
+                const Text(
+                  'Файлы рядом.
+Даже через интернет.',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 34,
+                    height: 1.12,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -1,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Войди или создай аккаунт через почту. '
+                  'Пароль не нужен — отправим одноразовый код.',
+                  style: TextStyle(color: _muted, height: 1.5, fontSize: 15),
+                ),
+                const SizedBox(height: 24),
+                _Surface(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Электронная почта',
+                        style: TextStyle(
+                          color: _ink,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      TextField(
+                        controller: _email,
+                        enabled: !_sent && !_busy,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [AutofillHints.email],
+                        decoration: const InputDecoration(
+                          hintText: 'name@example.com',
+                          prefixIcon: Icon(Icons.mail_outline_rounded),
+                        ),
+                      ),
+                      if (_sent) ...[
+                        const SizedBox(height: 17),
+                        const Text(
+                          'Код из письма',
+                          style: TextStyle(
+                            color: _ink,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 9),
+                        TextField(
+                          controller: _code,
+                          keyboardType: TextInputType.number,
+                          textAlign: TextAlign.center,
+                          maxLength: 6,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(6),
+                          ],
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 8,
+                          ),
+                          decoration: const InputDecoration(
+                            hintText: '000000',
+                            counterText: '',
+                          ),
+                        ),
+                      ],
+                      if (_error != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          _error!,
+                          style: const TextStyle(color: Color(0xFFB42318)),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: _busy
+                            ? null
+                            : _sent
+                                ? _verifyCode
+                                : _sendCode,
+                        child: _busy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Text(_sent ? 'Подтвердить и войти' : 'Получить код'),
+                      ),
+                      if (_sent) ...[
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() {
+                                    _sent = false;
+                                    _code.clear();
+                                  }),
+                          child: const Text('Изменить адрес почты'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Center(
+                  child: Text(
+                    'Один аккаунт для Android, Linux и Windows',
+                    style: TextStyle(color: _muted, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -99,214 +407,100 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final email = Supabase.instance.client.auth.currentUser?.email ?? '';
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(22, 24, 22, 32),
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: BoxDecoration(
-                        color: _green.withValues(alpha: 0.13),
-                        borderRadius: BorderRadius.circular(17),
-                      ),
-                      child: const Icon(Icons.swap_horiz_rounded,
-                          color: _green, size: 31),
+                    const Expanded(child: _Brand()),
+                    IconButton(
+                      tooltip: 'Выйти',
+                      onPressed: () => Supabase.instance.client.auth.signOut(),
+                      icon: const Icon(Icons.logout_rounded, color: _muted),
                     ),
-                    const SizedBox(width: 13),
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('FileMost',
-                            style: TextStyle(
-                              fontSize: 25,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.5,
-                            )),
-                        Text('Файлы без границ',
-                            style: TextStyle(color: _muted, fontSize: 13)),
-                      ],
-                    ),
-                    const Spacer(),
-                    const _Tag(label: 'LAN', icon: Icons.wifi_rounded),
                   ],
                 ),
-                const SizedBox(height: 42),
-                const Text(
-                  'Передавай.\nБез лишних проводов.',
+                const SizedBox(height: 25),
+                Text(
+                  'Привет!',
                   style: TextStyle(
-                    fontSize: 35,
-                    height: 1.08,
+                    color: _ink,
+                    fontSize: 34,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: -1.2,
+                    letterSpacing: -0.8,
                   ),
                 ),
-                const SizedBox(height: 13),
-                const Text(
-                  'Отправляй фото, видео, документы и текст '
-                  'между Android, Linux и Windows.',
-                  style: TextStyle(color: _muted, fontSize: 15, height: 1.5),
+                const SizedBox(height: 6),
+                Text(
+                  email,
+                  style: const TextStyle(color: _muted, fontSize: 14),
                 ),
-                const SizedBox(height: 28),
-                _HomeAction(
-                  icon: Icons.arrow_upward_rounded,
-                  title: 'Отправить',
-                  description: 'Выбрать файлы или написать сообщение',
-                  primary: true,
+                const SizedBox(height: 25),
+                _ActionCard(
+                  icon: Icons.send_rounded,
+                  title: 'Отправить файлы',
+                  subtitle: 'Введи шестизначный код получателя',
+                  color: const Color(0xFFEAF0FF),
+                  iconColor: _blue,
                   onTap: () => _open(context, const SendPage()),
                 ),
                 const SizedBox(height: 13),
-                _HomeAction(
-                  icon: Icons.arrow_downward_rounded,
-                  title: 'Получить',
-                  description: 'Показать QR-код для подключения',
+                _ActionCard(
+                  icon: Icons.download_rounded,
+                  title: 'Получить файлы',
+                  subtitle: 'Создай код и отправь его другому устройству',
+                  color: const Color(0xFFE8F7F1),
+                  iconColor: const Color(0xFF16845B),
                   onTap: () => _open(context, const ReceivePage()),
                 ),
-                const SizedBox(height: 22),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.shield_moon_outlined,
-                            color: _green, size: 23),
-                        const SizedBox(width: 13),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Приватная передача в локальной сети',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14)),
-                              SizedBox(height: 6),
-                              Text(
-                                'Сейчас устройства должны быть в одной Wi-Fi '
-                                'сети. Подключение через разные сети и интернет '
-                                'потребует отдельного публичного сервера.',
-                                style: TextStyle(
-                                    color: _muted, height: 1.45, fontSize: 13),
+                const SizedBox(height: 20),
+                _Surface(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      Icon(Icons.cloud_done_outlined,
+                          color: Color(0xFF16845B), size: 25),
+                      SizedBox(width: 13),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Передача через интернет',
+                              style: TextStyle(
+                                color: _ink,
+                                fontWeight: FontWeight.w900,
                               ),
-                            ],
-                          ),
+                            ),
+                            SizedBox(height: 5),
+                            Text(
+                              'Устройства могут находиться в разных сетях. '
+                              'Файлы временно проходят через приватное облачное '
+                              'хранилище и доступны только участникам пары.',
+                              style: TextStyle(color: _muted, height: 1.45),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 27),
-                const Center(
-                  child: Text('FILEMOST  •  0.2.0',
-                      style: TextStyle(
-                        color: Colors.white30,
-                        fontSize: 11,
-                        letterSpacing: 1.7,
-                        fontWeight: FontWeight.w700,
-                      )),
+                const SizedBox(height: 13),
+                const Text(
+                  'Лимит облачной передачи на бесплатном хранилище — 50 МБ на файл.',
+                  style: TextStyle(color: _muted, fontSize: 12, height: 1.4),
+                  textAlign: TextAlign.center,
                 ),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _HomeAction extends StatelessWidget {
-  const _HomeAction({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.onTap,
-    this.primary = false,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-  final VoidCallback onTap;
-  final bool primary;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      color: primary ? const Color(0xFF19291F) : _panel,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
-        child: Padding(
-          padding: const EdgeInsets.all(19),
-          child: Row(
-            children: [
-              Container(
-                height: 52,
-                width: 52,
-                decoration: BoxDecoration(
-                  color: _green.withValues(alpha: 0.13),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(icon, color: _green, size: 28),
-              ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 4),
-                    Text(description,
-                        style: const TextStyle(color: _muted, fontSize: 13)),
-                  ],
-                ),
-              ),
-              const Icon(Icons.arrow_forward_ios_rounded,
-                  color: Colors.white54, size: 16),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag({required this.label, required this.icon});
-
-  final String label;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-      decoration: BoxDecoration(
-        color: _green.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(50),
-        border: Border.all(color: _green.withValues(alpha: 0.24)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: _green, size: 14),
-          const SizedBox(width: 5),
-          Text(label,
-              style: const TextStyle(
-                color: _green,
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.6,
-              )),
-        ],
       ),
     );
   }
@@ -322,12 +516,12 @@ class SendPage extends StatefulWidget {
 class _SendPageState extends State<SendPage> {
   final _code = TextEditingController();
   final _message = TextEditingController();
+  final _service = CloudTransferService();
   final List<PlatformFile> _files = [];
-  TransferTarget? _target;
-  bool _checking = false;
+  PairingSession? _session;
+  bool _connecting = false;
   bool _sending = false;
-  double _progress = 0;
-  String _status = 'Вставь код с экрана «Получить» на другом устройстве.';
+  String _status = 'Введи код, который показан на устройстве-получателе.';
   String? _error;
 
   @override
@@ -337,132 +531,98 @@ class _SendPageState extends State<SendPage> {
     super.dispose();
   }
 
-  void _notice(String value) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(value)));
-  }
-
   Future<void> _pickFiles() async {
     try {
-      final result = await FilePicker.pickFiles();
-      if (result.isEmpty || !mounted) return;
+      final result = await FilePicker.pickFiles(
+        allowMultiple: true,
+        withData: false,
+      );
+      if (result == null || !mounted) return;
       setState(() {
         _files
           ..clear()
-          ..addAll(result);
+          ..addAll(result.files);
         _error = null;
       });
     } catch (error) {
-      _notice('Не удалось открыть файлы: $error');
+      if (mounted) setState(() => _error = 'Не удалось выбрать файлы: $error');
     }
-  }
-
-  Future<void> _scan() async {
-    if (!Platform.isAndroid && !Platform.isIOS) {
-      _notice('На компьютере вставь код подключения вручную.');
-      return;
-    }
-    final result = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
-    );
-    if (result == null || !mounted) return;
-    _code.text = result;
-    await _connect();
   }
 
   Future<void> _connect() async {
     setState(() {
-      _checking = true;
-      _target = null;
+      _connecting = true;
+      _session = null;
       _error = null;
-      _status = 'Проверяем подключение…';
+      _status = 'Проверяем код…';
     });
     try {
-      final target = TransferTarget.parse(_code.text);
-      final online = await LanTransferService.checkConnection(target);
+      final session = await _service.joinPairing(_code.text);
       if (!mounted) return;
-      if (!online) {
-        setState(() {
-          _status = 'Устройство не отвечает.';
-          _error = 'Проверь, что оба устройства в одной Wi-Fi сети, '
-              'а экран «Получить» открыт.';
-        });
-        return;
-      }
       setState(() {
-        _target = target;
-        _status = 'Устройство найдено. Можно отправлять.';
-        _error = null;
+        _session = session;
+        _status = 'Подключено. Теперь можно отправлять.';
       });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _status = 'Не удалось подключиться.';
-        _error = error.toString().replaceFirst('FormatException: ', '');
+        _error = error.toString().replaceFirst('FunctionException: ', '');
       });
     } finally {
-      if (mounted) setState(() => _checking = false);
+      if (mounted) setState(() => _connecting = false);
     }
   }
 
   Future<void> _send() async {
-    final target = _target;
-    final text = _message.text;
-    if (target == null) {
-      _notice('Сначала подключись к устройству-получателю.');
+    final session = _session;
+    if (session == null) {
+      setState(() => _error = 'Сначала подключись по коду.');
       return;
     }
-    if (_files.isEmpty && text.trim().isEmpty) {
-      _notice('Добавь файлы или введи текст для отправки.');
+    if (_files.isEmpty && _message.text.trim().isEmpty) {
+      setState(() => _error = 'Добавь файлы или напиши сообщение.');
       return;
     }
     setState(() {
       _sending = true;
-      _progress = 0;
       _error = null;
-      _status = 'Подготавливаем передачу…';
+      _status = 'Отправляем…';
     });
-
     try {
-      final total = _files.length + (text.trim().isNotEmpty ? 1 : 0);
-      var completed = 0;
-      if (text.trim().isNotEmpty) {
-        setState(() => _status = 'Отправляем текст…');
-        await LanTransferService.sendText(target, text);
-        completed++;
-        if (mounted) setState(() => _progress = completed / total);
-      }
-
-      for (final item in _files) {
-        if (!mounted) return;
-        setState(() => _status = 'Отправляем ' + item.name + '…');
-        final length = item.lengthSync() ?? await item.length();
-        if (length == null) {
-          throw FormatException('Не удалось прочитать размер файла: ' + item.name);
-        }
-        await LanTransferService.sendFile(
-          target,
-          name: item.name,
-          length: length,
-          fileStream: item.readAsByteStream(),
-          onProgress: (part) {
-            if (mounted) setState(() => _progress = (completed + part) / total);
-          },
+      var sent = 0;
+      final total = _files.length + (_message.text.trim().isNotEmpty ? 1 : 0);
+      if (_message.text.trim().isNotEmpty) {
+        await _service.sendText(
+          sessionId: session.id,
+          text: _message.text.trim(),
         );
-        completed++;
+        sent++;
+      }
+      for (final item in _files) {
+        final path = item.path;
+        if (path == null || path.isEmpty) {
+          throw FormatException('Не удалось получить путь к файлу ${item.name}.');
+        }
+        await _service.sendFile(
+          sessionId: session.id,
+          file: File(path),
+          fileName: item.name,
+        );
+        sent++;
+        if (mounted) {
+          setState(() => _status = 'Отправлено $sent из $total');
+        }
       }
       if (!mounted) return;
       setState(() {
-        _progress = 1;
-        _status = 'Готово! Всё отправлено.';
+        _status = 'Готово! Все файлы отправлены.';
+        _files.clear();
+        _message.clear();
       });
-      _notice('Передача завершена успешно.');
     } catch (error) {
       if (!mounted) return;
-      setState(() {
-        _status = 'Передача прервана.';
-        _error = error.toString().replaceFirst('Exception: ', '');
-      });
+      setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -474,208 +634,158 @@ class _SendPageState extends State<SendPage> {
       appBar: AppBar(title: const Text('Отправить')),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 700),
+          constraints: const BoxConstraints(maxWidth: 680),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
             children: [
-              const _Intro(
-                icon: Icons.upload_rounded,
-                title: 'Отправка файлов',
-                subtitle: 'Подключись к получателю, затем выбери, что отправить.',
+              const _PageIntro(
+                icon: Icons.send_rounded,
+                title: 'Кому отправляем?',
+                subtitle: 'Введи шесть цифр с экрана «Получить» на другом устройстве.',
               ),
-              const SizedBox(height: 20),
-              _Section(
-                title: '1. Подключение',
-                subtitle: 'Вставь код FileMost или отсканируй QR-код.',
+              const SizedBox(height: 18),
+              _Surface(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const Text('Код получателя',
+                        style: TextStyle(color: _ink, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 9),
                     TextField(
                       controller: _code,
-                      minLines: 1,
-                      maxLines: 3,
+                      enabled: _session == null && !_connecting && !_sending,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      maxLength: 6,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(6),
+                      ],
+                      style: const TextStyle(
+                        fontSize: 27,
+                        color: _ink,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 10,
+                      ),
                       decoration: const InputDecoration(
-                        hintText: 'filemost://connect?host=…',
-                        prefixIcon: Icon(Icons.link_rounded),
+                        hintText: '000000',
+                        counterText: '',
                       ),
                     ),
-                    const SizedBox(height: 11),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: _checking || _sending ? null : _connect,
-                            icon: _checking
-                                ? const SizedBox(
-                                    width: 17,
-                                    height: 17,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Color(0xFF092012)),
-                                  )
-                                : const Icon(Icons.link_rounded),
-                            label: Text(_checking ? 'Проверяем…' : 'Подключиться'),
-                          ),
-                        ),
-                        if (Platform.isAndroid || Platform.isIOS) ...[
-                          const SizedBox(width: 9),
-                          IconButton.filledTonal(
-                            tooltip: 'Сканировать QR',
-                            onPressed: _checking || _sending ? null : _scan,
-                            icon: const Icon(Icons.qr_code_scanner_rounded),
-                            style: IconButton.styleFrom(
-                              backgroundColor: _panel2,
-                              foregroundColor: _green,
-                              fixedSize: const Size(54, 54),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Icon(
-                          _target == null
-                              ? Icons.info_outline_rounded
-                              : Icons.check_circle_rounded,
-                          color: _target == null ? _muted : _green,
-                          size: 17,
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            _status,
-                            style: TextStyle(
-                                color: _target == null ? _muted : _green,
-                                fontSize: 13),
-                          ),
-                        ),
-                      ],
+                    FilledButton(
+                      onPressed: _connecting || _sending || _session != null
+                          ? null
+                          : _connect,
+                      child: Text(_connecting ? 'Проверяем…' : 'Подключиться'),
                     ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 7),
-                      Text(_error!,
-                          style: const TextStyle(
-                              color: Color(0xFFFF9C9C), fontSize: 13)),
+                    if (_session != null) ...[
+                      const SizedBox(height: 9),
+                      const Row(
+                        children: [
+                          Icon(Icons.check_circle_rounded,
+                              color: Color(0xFF16845B), size: 18),
+                          SizedBox(width: 7),
+                          Text('Устройство подключено',
+                              style: TextStyle(
+                                color: Color(0xFF16845B),
+                                fontWeight: FontWeight.w700,
+                              )),
+                        ],
+                      ),
                     ],
                   ],
                 ),
               ),
-              const SizedBox(height: 13),
-              _Section(
-                title: '2. Что отправить?',
-                subtitle: 'Можно выбрать несколько файлов и добавить текст.',
+              const SizedBox(height: 14),
+              _Surface(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const Text('Что отправить?',
+                        style: TextStyle(color: _ink, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: _sending ? null : _pickFiles,
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text('Выбрать файлы'),
+                      icon: const Icon(Icons.attach_file_rounded),
+                      label: Text(_files.isEmpty
+                          ? 'Выбрать файлы'
+                          : 'Выбрано файлов: ${_files.length}'),
                     ),
                     if (_files.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      ..._files.asMap().entries.map((entry) {
-                        final index = entry.key;
-                        final file = entry.value;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 7),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 9),
-                          decoration: BoxDecoration(
-                            color: _panel2,
-                            borderRadius: BorderRadius.circular(13),
-                          ),
+                      const SizedBox(height: 8),
+                      ..._files.map(
+                        (file) => Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
                           child: Row(
                             children: [
                               const Icon(Icons.insert_drive_file_outlined,
-                                  color: _green, size: 20),
-                              const SizedBox(width: 9),
+                                  size: 17, color: _muted),
+                              const SizedBox(width: 8),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(file.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13)),
-                                    Text(
-                                      file.lengthSync() == null
-                                          ? 'Размер не определён'
-                                          : _bytes(file.lengthSync()!),
-                                      style: const TextStyle(
-                                          color: _muted, fontSize: 11),
-                                    ),
-                                  ],
+                                child: Text(
+                                  file.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: _ink, fontSize: 13),
                                 ),
                               ),
-                              IconButton(
-                                tooltip: 'Убрать',
-                                onPressed: _sending
-                                    ? null
-                                    : () => setState(
-                                        () => _files.removeAt(index)),
-                                icon: const Icon(Icons.close_rounded, size: 18),
+                              Text(
+                                _formatBytes(file.size),
+                                style: const TextStyle(color: _muted, fontSize: 11),
                               ),
                             ],
                           ),
-                        );
-                      }),
+                        ),
+                      ),
                     ],
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
+                    const Text('Или текстовое сообщение',
+                        style: TextStyle(color: _ink, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: _message,
                       minLines: 3,
                       maxLines: 6,
+                      enabled: !_sending,
                       decoration: const InputDecoration(
-                        hintText: 'Напиши сообщение (необязательно)…',
+                        hintText: 'Напиши сообщение…',
                         alignLabelWithHint: true,
-                        prefixIcon: Padding(
-                          padding: EdgeInsets.only(bottom: 52),
-                          child: Icon(Icons.chat_bubble_outline_rounded),
-                        ),
                       ),
                     ),
+                    const SizedBox(height: 15),
+                    FilledButton.icon(
+                      onPressed: _sending || _session == null ? null : _send,
+                      icon: _sending
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.cloud_upload_outlined),
+                      label: Text(_sending ? 'Отправляем…' : 'Отправить'),
+                    ),
+                    const SizedBox(height: 9),
+                    Text(_status,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: _muted, fontSize: 12)),
+                    if (_error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Color(0xFFB42318))),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: 17),
-              if (_sending || _progress > 0) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: _sending ? _progress : 1,
-                    minHeight: 7,
-                    backgroundColor: _panel2,
-                    color: _green,
-                  ),
-                ),
-                const SizedBox(height: 9),
-                Text(_status,
-                    style: const TextStyle(color: _muted, fontSize: 13)),
-                const SizedBox(height: 12),
-              ],
-              FilledButton.icon(
-                onPressed: _sending ? null : _send,
-                icon: _sending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Color(0xFF092012)),
-                      )
-                    : const Icon(Icons.send_rounded),
-                label: Text(_sending ? 'Отправляем…' : 'Отправить'),
-              ),
               const SizedBox(height: 12),
               const Text(
-                'Передача работает, пока экран получателя открыт и устройства '
-                'находятся в одной локальной сети.',
+                'Для интернет-передачи каждый файл должен быть не больше 50 МБ.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white38, fontSize: 12, height: 1.4),
+                style: TextStyle(color: _muted, fontSize: 12),
               ),
             ],
           ),
@@ -693,252 +803,211 @@ class ReceivePage extends StatefulWidget {
 }
 
 class _ReceivePageState extends State<ReceivePage> {
-  final LanTransferService _service = LanTransferService();
-  final List<ReceivedTransfer> _items = [];
-  bool _starting = true;
+  final _service = CloudTransferService();
+  final Set<String> _seen = {};
+  final List<String> _saved = [];
+  Timer? _timer;
+  PairingSession? _session;
+  bool _creating = true;
+  bool _polling = false;
   String? _error;
+  bool _senderConnected = false;
 
   @override
   void initState() {
     super.initState();
-    _service.received.listen((item) {
-      if (mounted) setState(() => _items.insert(0, item));
-    });
-    _start();
+    _create();
   }
 
   @override
   void dispose() {
-    _service.dispose();
+    _timer?.cancel();
     super.dispose();
   }
 
-  Future<void> _start() async {
-    setState(() {
-      _starting = true;
-      _error = null;
-    });
+  Future<void> _create() async {
     try {
-      await _service.start();
-      if (mounted) setState(() => _starting = false);
+      final session = await _service.createPairing();
+      if (!mounted) return;
+      setState(() {
+        _session = session;
+        _creating = false;
+      });
+      _timer = Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => _refresh(),
+      );
+      await _refresh();
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _starting = false;
-        _error = error.toString().replaceFirst('SocketException: ', '');
+        _creating = false;
+        _error = error.toString().replaceFirst('FunctionException: ', '');
       });
     }
   }
 
-  Future<void> _stop() async {
-    await _service.stop();
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _copyCode() async {
-    await Clipboard.setData(ClipboardData(text: _service.pairingCode));
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Код подключения скопирован.')),
-      );
+  Future<void> _refresh() async {
+    final session = _session;
+    if (session == null || _polling) return;
+    _polling = true;
+    try {
+      final info = await _service.getSession(session.id);
+      final connected = info['sender_id'] != null;
+      if (mounted && connected != _senderConnected) {
+        setState(() => _senderConnected = connected);
+      }
+      final items = await _service.listTransfers(session.id);
+      for (final item in items) {
+        final id = item['id'] as String;
+        if (_seen.contains(id)) continue;
+        final path = await _service.downloadAndSave(item);
+        _seen.add(id);
+        if (mounted) {
+          setState(() => _saved.insert(0, path.split(Platform.pathSeparator).last));
+        }
+      }
+    } catch (error) {
+      if (mounted && _error == null) {
+        setState(() => _error = 'Проблема при получении: $error');
+      }
+    } finally {
+      _polling = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final running = _service.isRunning;
+    final session = _session;
     return Scaffold(
       appBar: AppBar(title: const Text('Получить')),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 700),
+          constraints: const BoxConstraints(maxWidth: 620),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
             children: [
-              const _Intro(
+              const _PageIntro(
                 icon: Icons.download_rounded,
-                title: 'Приём файлов',
-                subtitle: 'Оставь экран открытым и подключи устройство-отправитель.',
+                title: 'Ждём файлы',
+                subtitle: 'Открой FileMost на другом устройстве и введи этот код в разделе «Отправить».',
               ),
-              const SizedBox(height: 20),
-              _Section(
-                title: 'Код подключения',
-                subtitle: running
-                    ? 'Отсканируй QR-код на другом устройстве или скопируй ссылку.'
-                    : 'Запусти приём, чтобы создать временный код.',
+              const SizedBox(height: 18),
+              _Surface(
                 child: Column(
                   children: [
-                    if (_starting) ...[
-                      const SizedBox(height: 24),
-                      const CircularProgressIndicator(color: _green),
-                      const SizedBox(height: 16),
-                      const Text('Запускаем приём…',
-                          style: TextStyle(color: _muted)),
-                      const SizedBox(height: 24),
-                    ] else if (_error != null) ...[
-                      const Icon(Icons.wifi_off_rounded,
-                          color: Color(0xFFFF9C9C), size: 36),
-                      const SizedBox(height: 12),
-                      Text(_error!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: _muted)),
-                      const SizedBox(height: 13),
-                      FilledButton.icon(
-                        onPressed: _start,
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Повторить'),
-                      ),
-                    ] else if (running) ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
+                    const Text(
+                      'Твой код подключения',
+                      style: TextStyle(color: _muted, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 10),
+                    if (_creating)
+                      const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: CircularProgressIndicator(),
+                      )
+                    else if (session != null)
+                      SelectableText(
+                        session.code,
+                        style: const TextStyle(
+                          color: _blue,
+                          fontSize: 46,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 9,
                         ),
-                        child: QrImageView(
-                          data: _service.pairingCode,
-                          version: QrVersions.auto,
-                          size: 220,
-                          backgroundColor: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.wifi_rounded,
-                              color: _green, size: 17),
-                          const SizedBox(width: 7),
-                          Text(
-                            (_service.host ?? '') +
-                                ':' +
-                                (_service.port?.toString() ?? ''),
-                            style: const TextStyle(
-                                color: _green, fontWeight: FontWeight.w800),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: _copyCode,
-                          icon: const Icon(Icons.copy_rounded),
-                          label: const Text('Скопировать код подключения'),
-                        ),
-                      ),
-                      const SizedBox(height: 9),
+                      )
+                    else
                       const Text(
-                        'Оба устройства должны быть в одной Wi-Fi сети. '
-                        'Код временный и перестанет работать после остановки приёма.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: Colors.white38, fontSize: 12, height: 1.45),
+                        'Не удалось создать код',
+                        style: TextStyle(color: Color(0xFFB42318)),
                       ),
-                      const SizedBox(height: 15),
-                      TextButton.icon(
-                        onPressed: _stop,
-                        icon: const Icon(Icons.stop_circle_outlined),
-                        label: const Text('Остановить приём'),
-                        style: TextButton.styleFrom(
-                            foregroundColor: const Color(0xFFFFA0A0)),
+                    const SizedBox(height: 10),
+                    if (session != null)
+                      OutlinedButton.icon(
+                        onPressed: () => Clipboard.setData(
+                          ClipboardData(text: session.code),
+                        ),
+                        icon: const Icon(Icons.copy_rounded),
+                        label: const Text('Скопировать код'),
                       ),
-                    ] else ...[
-                      const Icon(Icons.pause_circle_outline_rounded,
-                          color: _muted, size: 38),
-                      const SizedBox(height: 12),
-                      const Text('Приём остановлен',
-                          style: TextStyle(color: _muted)),
-                      const SizedBox(height: 13),
-                      FilledButton.icon(
-                        onPressed: _start,
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Запустить приём'),
-                      ),
-                    ],
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _senderConnected
+                              ? Icons.check_circle_rounded
+                              : Icons.hourglass_bottom_rounded,
+                          color: _senderConnected
+                              ? const Color(0xFF16845B)
+                              : _muted,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          _senderConnected ? 'Устройство подключено' : 'Ожидаем подключение…',
+                          style: TextStyle(
+                            color: _senderConnected
+                                ? const Color(0xFF16845B)
+                                : _muted,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Код действует 10 минут и может быть использован только один раз.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: _muted, fontSize: 12, height: 1.4),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
-              _Section(
-                title: 'Полученные данные',
-                subtitle: _items.isEmpty
-                    ? 'Здесь появятся принятые файлы и сообщения.'
-                    : 'Принято: ' + _items.length.toString(),
-                child: _items.isEmpty
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 14),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.inbox_outlined,
-                                color: Colors.white30, size: 22),
-                            SizedBox(width: 9),
-                            Text('Пока ничего нет',
-                                style: TextStyle(color: _muted)),
-                          ],
-                        ),
-                      )
-                    : Column(
-                        children: _items.map((item) {
-                          return Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(bottom: 9),
-                            padding: const EdgeInsets.all(13),
-                            decoration: BoxDecoration(
-                              color: _panel2,
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  item.isText
-                                      ? Icons.chat_bubble_outline_rounded
-                                      : Icons.insert_drive_file_outlined,
-                                  color: _green,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(item.name,
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w800)),
-                                      const SizedBox(height: 4),
-                                      if (item.isText)
-                                        SelectableText(item.text!,
-                                            style: const TextStyle(
-                                                color: _muted, height: 1.4))
-                                      else ...[
-                                        Text(_bytes(item.bytes),
-                                            style: const TextStyle(
-                                                color: _muted, fontSize: 12)),
-                                        const SizedBox(height: 4),
-                                        SelectableText(item.path,
-                                            style: const TextStyle(
-                                                color: Colors.white38,
-                                                fontSize: 11)),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                                if (item.isText)
-                                  IconButton(
-                                    tooltip: 'Скопировать текст',
-                                    onPressed: () async {
-                                      await Clipboard.setData(
-                                          ClipboardData(text: item.text!));
-                                    },
-                                    icon: const Icon(Icons.copy_rounded,
-                                        color: _muted, size: 18),
-                                  ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                _Surface(
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: Color(0xFFB42318)),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              _Surface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Полученные файлы',
+                      style: TextStyle(
+                        color: _ink,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 17,
                       ),
+                    ),
+                    const SizedBox(height: 9),
+                    if (_saved.isEmpty)
+                      const Text(
+                        'Пока ничего нет. Оставь этот экран открытым.',
+                        style: TextStyle(color: _muted, height: 1.45),
+                      )
+                    else
+                      ..._saved.map(
+                        (name) => ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const CircleAvatar(
+                            backgroundColor: Color(0xFFE8F7F1),
+                            child: Icon(Icons.insert_drive_file_outlined,
+                                color: Color(0xFF16845B)),
+                          ),
+                          title: Text(name,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: const Text('Сохранено в FileMost'),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -948,68 +1017,128 @@ class _ReceivePageState extends State<ReceivePage> {
   }
 }
 
-class QrScannerPage extends StatefulWidget {
-  const QrScannerPage({super.key});
-
-  @override
-  State<QrScannerPage> createState() => _QrScannerPageState();
-}
-
-class _QrScannerPageState extends State<QrScannerPage> {
-  bool _done = false;
+class _Brand extends StatelessWidget {
+  const _Brand();
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Сканировать QR-код')),
-      body: Stack(
-        children: [
-          MobileScanner(
-            onDetect: (capture) {
-              if (_done) return;
-              final values = capture.barcodes
-                  .map((barcode) => barcode.rawValue)
-                  .whereType<String>()
-                  .toList();
-              final value = values.isEmpty ? null : values.first;
-              if (value == null || !value.startsWith('filemost://')) return;
-              _done = true;
-              Navigator.of(context).pop(value);
-            },
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            color: const Color(0xFFEAF0FF),
+            borderRadius: BorderRadius.circular(15),
           ),
-          Center(
-            child: Container(
-              width: 260,
-              height: 260,
-              decoration: BoxDecoration(
-                border: Border.all(color: _green, width: 3),
-                borderRadius: BorderRadius.circular(24),
+          child: const Icon(Icons.swap_horiz_rounded, color: _blue, size: 29),
+        ),
+        const SizedBox(width: 11),
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'FileMost',
+              style: TextStyle(
+                color: _ink,
+                fontSize: 23,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.6,
               ),
             ),
-          ),
-          Positioned(
-            left: 24,
-            right: 24,
-            bottom: 30,
-            child: Container(
-              padding: const EdgeInsets.all(13),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: const Text('Наведи камеру на QR-код FileMost',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w700)),
+            Text(
+              'Файлы без границ',
+              style: TextStyle(color: _muted, fontSize: 12),
             ),
-          ),
-        ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _Surface extends StatelessWidget {
+  const _Surface({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: child,
       ),
     );
   }
 }
 
-class _Intro extends StatelessWidget {
-  const _Intro({
+class _ActionCard extends StatelessWidget {
+  const _ActionCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(19),
+          child: Row(
+            children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                child: Icon(icon, color: iconColor, size: 28),
+              ),
+              const SizedBox(width: 15),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                          color: _ink,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                        )),
+                    const SizedBox(height: 4),
+                    Text(subtitle,
+                        style: const TextStyle(color: _muted, fontSize: 13)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.arrow_forward_ios_rounded,
+                  color: Color(0xFF9AA5B5), size: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PageIntro extends StatelessWidget {
+  const _PageIntro({
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -1028,10 +1157,10 @@ class _Intro extends StatelessWidget {
           width: 48,
           height: 48,
           decoration: BoxDecoration(
-            color: _green.withValues(alpha: 0.12),
+            color: const Color(0xFFEAF0FF),
             borderRadius: BorderRadius.circular(15),
           ),
-          child: Icon(icon, color: _green, size: 25),
+          child: Icon(icon, color: _blue, size: 25),
         ),
         const SizedBox(width: 13),
         Expanded(
@@ -1040,11 +1169,17 @@ class _Intro extends StatelessWidget {
             children: [
               Text(title,
                   style: const TextStyle(
-                      fontSize: 23, fontWeight: FontWeight.w900)),
+                    color: _ink,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w900,
+                  )),
               const SizedBox(height: 4),
               Text(subtitle,
                   style: const TextStyle(
-                      color: _muted, fontSize: 13, height: 1.4)),
+                    color: _muted,
+                    fontSize: 13,
+                    height: 1.45,
+                  )),
             ],
           ),
         ),
@@ -1053,48 +1188,8 @@ class _Intro extends StatelessWidget {
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({
-    required this.title,
-    required this.subtitle,
-    required this.child,
-  });
-
-  final String title;
-  final String subtitle;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(17),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title,
-                style: const TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 4),
-            Text(subtitle,
-                style: const TextStyle(
-                    color: _muted, fontSize: 12, height: 1.4)),
-            const SizedBox(height: 15),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-String _bytes(int value) {
-  if (value < 1024) return value.toString() + ' Б';
-  if (value < 1024 * 1024) {
-    return (value / 1024).toStringAsFixed(1) + ' КБ';
-  }
-  if (value < 1024 * 1024 * 1024) {
-    return (value / (1024 * 1024)).toStringAsFixed(1) + ' МБ';
-  }
-  return (value / (1024 * 1024 * 1024)).toStringAsFixed(2) + ' ГБ';
+String _formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes Б';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} КБ';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} МБ';
 }
