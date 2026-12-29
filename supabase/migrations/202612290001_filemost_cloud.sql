@@ -1,5 +1,5 @@
 -- FileMost cloud transfer schema.
--- Run this file in the Supabase SQL Editor before deploying the app.
+-- Applied with: supabase db push
 
 create extension if not exists pgcrypto;
 
@@ -57,8 +57,9 @@ create policy "Participants can view transfer items"
   on public.transfer_items for select to authenticated
   using (
     exists (
-      select 1 from public.transfer_sessions s
-      where s.id = session_id
+      select 1
+      from public.transfer_sessions as s
+      where s.id = transfer_items.session_id
         and (s.receiver_id = auth.uid() or s.sender_id = auth.uid())
     )
   );
@@ -70,8 +71,9 @@ create policy "Only the paired sender can add transfer metadata"
   with check (
     sender_id = auth.uid()
     and exists (
-      select 1 from public.transfer_sessions s
-      where s.id = session_id
+      select 1
+      from public.transfer_sessions as s
+      where s.id = transfer_items.session_id
         and s.sender_id = auth.uid()
         and s.status = 'active'
         and s.expires_at > now()
@@ -84,8 +86,10 @@ create policy "Receiver can remove delivered transfer metadata"
   on public.transfer_items for delete to authenticated
   using (
     exists (
-      select 1 from public.transfer_sessions s
-      where s.id = session_id and s.receiver_id = auth.uid()
+      select 1
+      from public.transfer_sessions as s
+      where s.id = transfer_items.session_id
+        and s.receiver_id = auth.uid()
     )
   );
 
@@ -97,41 +101,44 @@ security definer
 set search_path = public
 as $$
 declare
-  current_attempt pairing_attempts%rowtype;
+  current_attempt public.pairing_attempts%rowtype;
 begin
   insert into public.pairing_attempts (user_id, window_started_at, attempts)
   values (p_user_id, now(), 1)
   on conflict (user_id) do update
     set window_started_at = case
-          when pairing_attempts.window_started_at < now() - interval '1 minute'
+          when public.pairing_attempts.window_started_at < now() - interval '1 minute'
             then now()
-          else pairing_attempts.window_started_at
+          else public.pairing_attempts.window_started_at
         end,
         attempts = case
-          when pairing_attempts.window_started_at < now() - interval '1 minute'
+          when public.pairing_attempts.window_started_at < now() - interval '1 minute'
             then 1
-          else pairing_attempts.attempts + 1
+          else public.pairing_attempts.attempts + 1
         end;
 
-  select * into current_attempt
-  from public.pairing_attempts
-  where user_id = p_user_id;
+  select *
+    into current_attempt
+    from public.pairing_attempts
+   where user_id = p_user_id;
 
   return current_attempt.attempts <= 8;
 end;
 $$;
 
-revoke all on function public.consume_pairing_attempt(uuid) from public, anon, authenticated;
+revoke all on function public.consume_pairing_attempt(uuid)
+  from public, anon, authenticated;
 grant execute on function public.consume_pairing_attempt(uuid) to service_role;
 
--- Private bucket with a 50 MiB per-file ceiling (the Supabase Free-plan limit).
+-- Private bucket with a 50 MiB per-file ceiling.
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('filemost-transfers', 'filemost-transfers', false, 52428800)
 on conflict (id) do update
 set public = false,
     file_size_limit = 52428800;
 
-drop policy if exists "Paired sender can upload transfer objects" on storage.objects;
+drop policy if exists "Paired sender can upload transfer objects"
+  on storage.objects;
 create policy "Paired sender can upload transfer objects"
 on storage.objects for insert to authenticated
 with check (
@@ -139,7 +146,8 @@ with check (
   and (storage.foldername(name))[1] ~*
     '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   and exists (
-    select 1 from public.transfer_sessions s
+    select 1
+    from public.transfer_sessions as s
     where s.id::text = (storage.foldername(name))[1]
       and s.sender_id = auth.uid()
       and s.status = 'active'
@@ -147,43 +155,34 @@ with check (
   )
 );
 
-drop policy if exists "Receiver can remove delivered transfer objects" on storage.objects;
+drop policy if exists "Only paired users can read transfer objects"
+  on storage.objects;
+create policy "Only paired users can read transfer objects"
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'filemost-transfers'
+  and (storage.foldername(name))[1] ~*
+    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  and exists (
+    select 1
+    from public.transfer_sessions as s
+    where s.id::text = (storage.foldername(name))[1]
+      and (s.receiver_id = auth.uid() or s.sender_id = auth.uid())
+  )
+);
+
+drop policy if exists "Receiver can remove delivered transfer objects"
+  on storage.objects;
 create policy "Receiver can remove delivered transfer objects"
 on storage.objects for delete to authenticated
 using (
   bucket_id = 'filemost-transfers'
   and (storage.foldername(name))[1] ~*
-    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
-create policy "Only paired users can read transfer objects"
-on storage.objects for select to authenticated
-using (
-  bucket_id = 'filemost-transfers'
-  and (storage.foldername(name))[1] ~*
     '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   and exists (
-    select 1 from public.transfer_sessions s
-    where s.id::text = (storage.foldername(name))[1]
-      and (s.receiver_id = auth.uid() or s.sender_id = auth.uid())
-  )
-);
-
-  and exists (
-    select 1 from public.transfer_sessions s
+    select 1
+    from public.transfer_sessions as s
     where s.id::text = (storage.foldername(name))[1]
       and s.receiver_id = auth.uid()
-  )
-);
-
-drop policy if exists "Only paired users can read transfer objects" on storage.objects;
-create policy "Only paired users can read transfer objects"
-on storage.objects for select to authenticated
-using (
-  bucket_id = 'filemost-transfers'
-  and (storage.foldername(name))[1] ~*
-    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  and exists (
-    select 1 from public.transfer_sessions s
-    where s.id::text = (storage.foldername(name))[1]
-      and (s.receiver_id = auth.uid() or s.sender_id = auth.uid())
   )
 );
