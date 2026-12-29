@@ -110,7 +110,11 @@ class CloudTransferService {
         'bytes': length,
       });
     } catch (_) {
-      await _client.storage.from(bucket).remove([path]);
+      try {
+        await _client.storage.from(bucket).remove([path]);
+      } catch (_) {
+        // Metadata insertion failed; an orphaned object can be cleaned later.
+      }
       rethrow;
     }
   }
@@ -166,7 +170,7 @@ class CloudTransferService {
     var name = input
         .split('/')
         .last
-        .split(r'\\')
+        .split(String.fromCharCode(92))
         .last
         .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
         .trim();
