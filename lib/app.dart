@@ -596,7 +596,19 @@ class _SendPageState extends State<SendPage> {
         sent++;
       }
       for (final item in _files) {
+        final length = item.lengthSync() ?? await item.length();
+        if (length == null) {
+          throw FormatException('Не удалось определить размер файла ${item.name}.');
+        }
+        if (length > CloudTransferService.maxFileBytes) {
+          throw FormatException(
+            'Файл ${item.name} больше 50 МБ. Для облачной отправки выбери файл поменьше.',
+          );
+        }
         final bytes = await item.readAsBytes();
+        if (bytes.length != length) {
+          throw FormatException('Файл ${item.name} изменился во время чтения.');
+        }
         await _service.sendFile(
           sessionId: session.id,
           bytes: bytes,
