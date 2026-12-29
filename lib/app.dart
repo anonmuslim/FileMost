@@ -596,13 +596,10 @@ class _SendPageState extends State<SendPage> {
         sent++;
       }
       for (final item in _files) {
-        final path = item.path;
-        if (path == null || path.isEmpty) {
-          throw FormatException('Не удалось получить путь к файлу ${item.name}.');
-        }
+        final bytes = await item.readAsBytes();
         await _service.sendFile(
           sessionId: session.id,
-          file: File(path),
+          bytes: bytes,
           fileName: item.name,
         );
         sent++;
