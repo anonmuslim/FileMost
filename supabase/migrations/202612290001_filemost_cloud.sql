@@ -103,18 +103,18 @@ as $$
 declare
   current_attempt public.pairing_attempts%rowtype;
 begin
-  insert into public.pairing_attempts (user_id, window_started_at, attempts)
+  insert into public.pairing_attempts as pa (user_id, window_started_at, attempts)
   values (p_user_id, now(), 1)
   on conflict (user_id) do update
     set window_started_at = case
-          when public.pairing_attempts.window_started_at < now() - interval '1 minute'
+          when pa.window_started_at < now() - interval '1 minute'
             then now()
-          else public.pairing_attempts.window_started_at
+          else pa.window_started_at
         end,
         attempts = case
-          when public.pairing_attempts.window_started_at < now() - interval '1 minute'
+          when pa.window_started_at < now() - interval '1 minute'
             then 1
-          else public.pairing_attempts.attempts + 1
+          else pa.attempts + 1
         end;
 
   select *
