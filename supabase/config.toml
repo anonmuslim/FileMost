@@ -1,0 +1,7 @@
+project_id = "filemost"
+
+[functions.create-pairing]
+verify_jwt = true
+
+[functions.join-pairing]
+verify_jwt = true
