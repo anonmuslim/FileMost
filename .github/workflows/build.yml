@@ -45,7 +45,7 @@ jobs:
               if permission not in source:
                   source = source.replace(
                       "<application",
-                      f'<uses-permission android:name="{permission}" />\\n    <application',
+                      f'<uses-permission android:name="{permission}" />\n    <application',
                       1,
                   )
           if "android:usesCleartextTraffic=" not in source:
