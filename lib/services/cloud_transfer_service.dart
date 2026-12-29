@@ -22,7 +22,7 @@ class CloudTransferService {
   CloudTransferService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
 
-  static const int maxFileBytes = 50 * 1024 * 1024;
+  static const int maxFileBytes = 50 * 1000 * 1000;
   static const int maxTextBytes = 1024 * 1024;
   static const String bucket = 'filemost-transfers';
 
