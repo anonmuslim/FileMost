@@ -165,7 +165,8 @@ class CloudTransferService {
     await output.writeAsBytes(bytes, flush: true);
 
     // Remove the cloud copy once the receiver has a complete local copy.
-    await _client.from('transfer_items').delete().eq('id', item['id']);
+    await _client.from('transfer_items').delete().eq('id', item['id'])
+        .eq('session_id', sessionId);
     try {
       await _client.storage.from(bucket).remove([path]);
     } catch (_) {
