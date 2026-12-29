@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: filemost-build-${{ github.ref }}
-  cancel-in-progress: true
+  group: filemost-build-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   android:
