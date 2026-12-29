@@ -1,23 +1,33 @@
 # FileMost
 
-Cross-platform file transfer app for Android, Linux and Windows.
+FileMost is a cross-platform file-transfer app for Android, Linux and Windows.
 
-## Current functionality
+## Current implementation
 
-- Choose multiple files using the native file picker.
-- Send plain text messages.
-- Start a temporary receiving server on the recipient device.
-- Pair devices with a QR code or copied connection code.
-- Stream files to disk instead of loading the whole file into memory.
-- Show upload progress and received-item details.
-- Save received files in a FileMost folder inside Downloads when that folder is available; otherwise use the app documents directory.
-- Use a random 256-bit pairing token that is invalidated when receiving is stopped.
+- Email sign-in and registration using a one-time email code (OTP).
+- Six-digit pairing code for device-to-device transfer; no QR scanner is used.
+- Pairing codes expire after 10 minutes and can be claimed only once.
+- Cross-network transfer through a private Supabase Storage bucket.
+- Received files are saved in a FileMost folder under Downloads when available, otherwise in app documents.
+- Light Material 3 interface with a simpler send/receive flow.
+- Supabase Edge Functions hash pairing codes with a server-only HMAC pepper and throttle code guesses.
+- Supabase Row Level Security restricts session metadata and file objects to the paired accounts.
 
-## Current network limitation
+## Internet transfer model and limits
 
-**The current transfer implementation works on the same local network (for example, both devices on the same Wi-Fi).** It does not yet transfer files between unrelated networks or over the public internet.
+Internet transfers are cloud-relayed: the sender uploads to a private cloud bucket and the recipient downloads from it. Devices do not need to be on the same Wi-Fi network. This is not peer-to-peer WebRTC.
 
-Internet mode requires a publicly reachable signaling/backend service and STUN/TURN infrastructure, plus a WebRTC DataChannel implementation. Those services must be deployed and configured; their credentials must not be embedded in the app. A successful Flutter build alone does not mean internet transfer is available.
+The app currently enforces a **50 MiB limit per file** to match the Supabase Free-plan upload ceiling. Larger files need a larger configured project limit and a matching app/schema limit, or a separately implemented peer-to-peer transport. The cloud upload is not resumable yet; keep the app open during a transfer.
+
+## Backend setup required
+
+A successful Flutter build does not by itself activate the cloud service. Create a Supabase project and complete the steps in [docs/cloud-setup.md](docs/cloud-setup.md).
+
+The Android, Linux and Windows builds read two compile-time values:
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY`
+
+Add them as GitHub Actions repository secrets so new builds contain the public project configuration. If these values are absent, the app opens a setup screen rather than pretending cloud transfer is available.
 
 ## Build targets
 
@@ -26,12 +36,12 @@ GitHub Actions builds:
 - Linux release bundle
 - Windows release bundle
 
-The workflow also runs the Dart unit tests in the Android job.
+The workflow runs Flutter unit tests before the Android build.
 
 ## Security notes
 
-- The LAN receiver uses a random, short-lived pairing token.
-- The current LAN data channel is HTTP on the local network; use a trusted Wi-Fi network. Do not expose the receiver port directly to the public internet.
-- Android cleartext HTTP is enabled only to permit local-network transfers in this milestone.
-- Keep .env files out of Git. The .env.example file contains placeholders only.
-- Future internet mode must use encrypted WebRTC DataChannels and server-issued short-lived TURN credentials.
+- The Supabase publishable key is a client key and is protected by database/storage RLS policies. It is not a substitute for access policies.
+- The Supabase service-role/secret key and `PAIRING_CODE_PEPPER` must stay server-side. Never add them to Flutter build arguments or commit them.
+- Private files are accessible only to the authenticated accounts that belong to the transfer session.
+- The cloud bucket is private; HTTPS is used for client-to-Supabase traffic.
+- Configure an SMTP provider for reliable production email delivery and change the Supabase email template to send `{{ .Token }}` instead of a magic link.
