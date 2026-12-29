@@ -57,9 +57,23 @@ Deno.serve(async (request: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
+    // Expired waiting codes must be released, otherwise the unique index
+    // would prevent those six-digit values from ever being issued again.
+    const { error: expireError } = await admin
+      .from("transfer_sessions")
+      .update({ status: "expired" })
+      .eq("status", "waiting")
+      .lte("expires_at", new Date().toISOString());
+    if (expireError) throw expireError;
+
     for (let attempt = 0; attempt < 8; attempt++) {
-      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000)
-        .padStart(6, "0");
+      // Rejection sampling avoids modulo bias while keeping a six-digit code.
+      const ceiling = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
+      const random = new Uint32Array(1);
+      do {
+        crypto.getRandomValues(random);
+      } while (random[0] >= ceiling);
+      const code = String(random[0] % 1_000_000).padStart(6, "0");
       const codeHash = await hashCode(code);
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
       const { data, error } = await admin
