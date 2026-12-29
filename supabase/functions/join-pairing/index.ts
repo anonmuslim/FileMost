@@ -84,7 +84,12 @@ Deno.serve(async (request: Request) => {
 
     const { data: paired, error: updateError } = await admin
       .from("transfer_sessions")
-      .update({ sender_id: authData.user.id, status: "active" })
+      .update({
+        sender_id: authData.user.id,
+        status: "active",
+        // The six-digit code expires in 10 minutes; the paired transfer then gets 24 hours.
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      })
       .eq("id", session.id)
       .is("sender_id", null)
       .eq("status", "waiting")
