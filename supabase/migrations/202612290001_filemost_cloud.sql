@@ -43,7 +43,7 @@ alter table public.transfer_items enable row level security;
 alter table public.pairing_attempts enable row level security;
 
 grant select on public.transfer_sessions to authenticated;
-grant select, insert on public.transfer_items to authenticated;
+grant select, insert, delete on public.transfer_items to authenticated;
 
 drop policy if exists "Participants can view their transfer sessions"
   on public.transfer_sessions;
@@ -75,6 +75,17 @@ create policy "Only the paired sender can add transfer metadata"
         and s.sender_id = auth.uid()
         and s.status = 'active'
         and s.expires_at > now()
+    )
+  );
+
+drop policy if exists "Receiver can remove delivered transfer metadata"
+  on public.transfer_items;
+create policy "Receiver can remove delivered transfer metadata"
+  on public.transfer_items for delete to authenticated
+  using (
+    exists (
+      select 1 from public.transfer_sessions s
+      where s.id = session_id and s.receiver_id = auth.uid()
     )
   );
 
@@ -133,6 +144,33 @@ with check (
       and s.sender_id = auth.uid()
       and s.status = 'active'
       and s.expires_at > now()
+  )
+);
+
+drop policy if exists "Receiver can remove delivered transfer objects" on storage.objects;
+create policy "Receiver can remove delivered transfer objects"
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'filemost-transfers'
+  and (storage.foldername(name))[1] ~*
+    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+create policy "Only paired users can read transfer objects"
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'filemost-transfers'
+  and (storage.foldername(name))[1] ~*
+    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  and exists (
+    select 1 from public.transfer_sessions s
+    where s.id::text = (storage.foldername(name))[1]
+      and (s.receiver_id = auth.uid() or s.sender_id = auth.uid())
+  )
+);
+
+  and exists (
+    select 1 from public.transfer_sessions s
+    where s.id::text = (storage.foldername(name))[1]
+      and s.receiver_id = auth.uid()
   )
 );
 
