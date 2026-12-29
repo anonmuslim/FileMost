@@ -28,7 +28,7 @@ jobs:
         run: |
           flutter create --platforms=android --project-name=filemost --org=app.filemost _platform_bootstrap
           cp -a _platform_bootstrap/android ./android
-      - name: Configure camera permission and local-network HTTP
+      - name: Configure Android internet permission
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -37,29 +37,34 @@ jobs:
           source = manifest.read_text(encoding="utf-8")
           if "<application" not in source:
               raise SystemExit("Android manifest has no application element")
-          permissions = [
-              "android.permission.INTERNET",
-              "android.permission.CAMERA",
-          ]
-          for permission in permissions:
-              if permission not in source:
-                  source = source.replace(
-                      "<application",
-                      f'<uses-permission android:name="{permission}" />\n    <application',
-                      1,
-                  )
-          if "android:usesCleartextTraffic=" not in source:
+          permission = "android.permission.INTERNET"
+          if permission not in source:
               source = source.replace(
                   "<application",
-                  '<application android:usesCleartextTraffic="true"',
+                  f'<uses-permission android:name="{permission}" />\n    <application',
                   1,
               )
           manifest.write_text(source, encoding="utf-8")
           PY
       - run: flutter pub get
+      - name: Check cloud configuration
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::warning::Supabase secrets are not configured. This APK will show the cloud setup screen."
+          fi
       - name: Run unit tests
         run: flutter test
-      - run: flutter build apk --release
+      - name: Build Android APK
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
       - uses: actions/upload-artifact@v4
         with:
           name: filemost-android-apk
@@ -85,7 +90,14 @@ jobs:
           flutter create --platforms=linux --project-name=filemost --org=app.filemost _platform_bootstrap
           cp -a _platform_bootstrap/linux ./linux
       - run: flutter pub get
-      - run: flutter build linux --release
+      - name: Build Linux bundle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          flutter build linux --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
       - uses: actions/upload-artifact@v4
         with:
           name: filemost-linux
@@ -108,7 +120,12 @@ jobs:
           flutter create --platforms=windows --project-name=filemost --org=app.filemost _platform_bootstrap
           Copy-Item -Recurse _platform_bootstrap/windows ./windows
       - run: flutter pub get
-      - run: flutter build windows --release
+      - name: Build Windows bundle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          flutter build windows --release --dart-define="SUPABASE_URL=$env:SUPABASE_URL" --dart-define="SUPABASE_PUBLISHABLE_KEY=$env:SUPABASE_PUBLISHABLE_KEY"
       - uses: actions/upload-artifact@v4
         with:
           name: filemost-windows
