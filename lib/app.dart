@@ -284,8 +284,8 @@ class _EmailCodePageState extends State<_EmailCodePage> {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Войди или создай аккаунт через почту. '
-                  'Пароль не нужен — отправим одноразовый код.',
+                  'Войди или создай аккаунт через Gmail или любую почту. '
+                  'Пароль не нужен — отправим одноразовый шестизначный код.',
                   style: TextStyle(color: _muted, height: 1.5, fontSize: 15),
                 ),
                 const SizedBox(height: 24),
@@ -831,6 +831,17 @@ class _ReceivePageState extends State<ReceivePage> {
   }
 
   Future<void> _create() async {
+    _timer?.cancel();
+    if (mounted) {
+      setState(() {
+        _creating = true;
+        _error = null;
+        _session = null;
+        _senderConnected = false;
+        _seen.clear();
+        _saved.clear();
+      });
+    }
     try {
       final session = await _service.createPairing();
       if (!mounted) return;
@@ -862,6 +873,15 @@ class _ReceivePageState extends State<ReceivePage> {
       if (mounted && connected != _senderConnected) {
         setState(() => _senderConnected = connected);
       }
+
+      // The six-digit code is single-use and expires after ten minutes.
+      // Issue a fresh one automatically if nobody joined in time.
+      if (!connected && !DateTime.now().isBefore(session.expiresAt)) {
+        _polling = false;
+        await _create();
+        return;
+      }
+
       final items = await _service.listTransfers(session.id);
       for (final item in items) {
         final id = item['id'] as String;
@@ -934,6 +954,12 @@ class _ReceivePageState extends State<ReceivePage> {
                         ),
                         icon: const Icon(Icons.copy_rounded),
                         label: const Text('Скопировать код'),
+                      )
+                    else if (!_creating)
+                      OutlinedButton.icon(
+                        onPressed: _create,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Создать новый код'),
                       ),
                     const SizedBox(height: 14),
                     Row(
@@ -962,7 +988,8 @@ class _ReceivePageState extends State<ReceivePage> {
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      'Код действует 10 минут и может быть использован только один раз.',
+                      'Код действует 10 минут и используется один раз. '
+                      'Если срок истечёт, FileMost автоматически создаст новый.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: _muted, fontSize: 12, height: 1.4),
                     ),
