@@ -45,7 +45,7 @@ jobs:
           if permission not in source:
               source = source.replace(
                   "<application",
-                  f'<uses-permission android:name="{permission}" />\\n    <application',
+                  f'<uses-permission android:name="{permission}" />\n    <application',
                   1,
               )
           manifest.write_text(source, encoding="utf-8")
@@ -58,8 +58,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          flutter build apk --release \\
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \\
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
       - uses: actions/upload-artifact@v4
         with:
@@ -82,8 +82,8 @@ jobs:
       - name: Install Linux build and runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config \\
-            libgtk-3-dev libstdc++-12-dev libgles2 libegl1 libgl1-mesa-dri \\
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev libstdc++-12-dev libgles2 libegl1 libgl1-mesa-dri \
             xdg-utils xvfb xauth
       - name: Generate Linux platform files
         run: |
@@ -95,8 +95,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          flutter build linux --release \\
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \\
+          flutter build linux --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
       - name: Build Debian package
         run: bash packaging/build-linux-deb.sh
