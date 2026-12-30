@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'services/filemost_api.dart';
 
 import 'app_config.dart';
 import 'services/cloud_transfer_service.dart';
@@ -109,12 +109,10 @@ class _AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final client = Supabase.instance.client;
-    return StreamBuilder<AuthState>(
-      stream: client.auth.onAuthStateChange,
-      builder: (context, snapshot) {
-        final session = snapshot.data?.session ?? client.auth.currentSession;
-        return session == null ? const _EmailCodePage() : const HomePage();
+    return ValueListenableBuilder<bool>(
+      valueListenable: FileMostApi.authenticated,
+      builder: (context, isAuthenticated, _) {
+        return isAuthenticated ? const HomePage() : const _EmailCodePage();
       },
     );
   }
@@ -130,15 +128,13 @@ class _ConfigurationPage extends StatefulWidget {
 }
 
 class _ConfigurationPageState extends State<_ConfigurationPage> {
-  final _url = TextEditingController();
-  final _key = TextEditingController();
+  final _url = TextEditingController(text: AppConfig.serverUrl);
   bool _saving = false;
   String? _error;
 
   @override
   void dispose() {
     _url.dispose();
-    _key.dispose();
     super.dispose();
   }
 
@@ -148,11 +144,7 @@ class _ConfigurationPageState extends State<_ConfigurationPage> {
       _error = null;
     });
     try {
-      await AppConfig.save(_url.text, _key.text);
-      await Supabase.initialize(
-        url: AppConfig.supabaseUrl,
-        publishableKey: AppConfig.supabasePublishableKey,
-      );
+      await AppConfig.save(_url.text);
       if (!mounted) return;
       widget.onConfigured();
     } catch (error) {
@@ -189,9 +181,8 @@ class _ConfigurationPageState extends State<_ConfigurationPage> {
                 ),
                 const SizedBox(height: 9),
                 const Text(
-                  'Для входа по почте и передачи файлов через интернет '
-                  'нужен собственный проект Supabase. Эти два публичных '
-                  'параметра можно сохранить прямо в приложении — пересобирать APK не придётся.',
+                  'Укажи адрес собственного FileMost Server. '
+                  'Один и тот же сервер используется приложениями Android, Linux и Windows.',
                   style: TextStyle(color: _muted, height: 1.5),
                 ),
                 const SizedBox(height: 20),
@@ -200,7 +191,7 @@ class _ConfigurationPageState extends State<_ConfigurationPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'URL проекта',
+                        'Адрес FileMost Server',
                         style: TextStyle(color: _ink, fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(height: 8),
@@ -208,24 +199,8 @@ class _ConfigurationPageState extends State<_ConfigurationPage> {
                         controller: _url,
                         keyboardType: TextInputType.url,
                         decoration: const InputDecoration(
-                          hintText: 'https://xxxxxxxx.supabase.co',
+                          hintText: 'https://files.example.com',
                           prefixIcon: Icon(Icons.link_rounded),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Publishable key',
-                        style: TextStyle(color: _ink, fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _key,
-                        minLines: 2,
-                        maxLines: 3,
-                        decoration: const InputDecoration(
-                          hintText: 'sb_publishable_...',
-                          prefixIcon: Icon(Icons.key_rounded),
-                          alignLabelWithHint: true,
                         ),
                       ),
                       if (_error != null) ...[
@@ -258,21 +233,19 @@ class _ConfigurationPageState extends State<_ConfigurationPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: const [
                       Text(
-                        'Где взять эти данные?',
+                        'Откуда взять адрес?',
                         style: TextStyle(color: _ink, fontWeight: FontWeight.w900),
                       ),
                       SizedBox(height: 7),
                       Text(
-                        'В Supabase открой Project Settings → API Keys. '
-                        'Скопируй Project URL и Publishable key. '
-                        'Перед этим владелец проекта должен развернуть SQL и '
-                        'Edge Functions по инструкции в репозитории и настроить SMTP.',
+                        'Это HTTPS-адрес FileMost Server после его размещения на публичном сервере. '
+                        'Настройка сервера и отправки почты выполняется отдельно, один раз.',
                         style: TextStyle(color: _muted, height: 1.5),
                       ),
                       SizedBox(height: 10),
                       Text(
-                        'Важно: не вводи сюда пароль базы, Access Token или service_role / secret key. '
-                        'Приложению нужен только публичный ключ.',
+                        'Не вводи здесь пароль почты, SMTP-пароль или APP_SECRET. '
+                        'Приложению нужен только публичный адрес API.',
                         style: TextStyle(
                           color: Color(0xFF9B5B19),
                           height: 1.45,
@@ -323,10 +296,7 @@ class _EmailCodePageState extends State<_EmailCodePage> {
       _error = null;
     });
     try {
-      await Supabase.instance.client.auth.signInWithOtp(
-        email: email,
-        shouldCreateUser: true,
-      );
+      await FileMostApi.instance.requestEmailCode(email);
       if (!mounted) return;
       setState(() {
         _sent = true;
@@ -352,10 +322,9 @@ class _EmailCodePageState extends State<_EmailCodePage> {
       _error = null;
     });
     try {
-      await Supabase.instance.client.auth.verifyOTP(
-        email: email,
-        token: code,
-        type: OtpType.email,
+      await FileMostApi.instance.verifyEmailCode(
+        emailAddress: email,
+        code: code,
       );
     } catch (error) {
       if (!mounted) return;
@@ -370,7 +339,7 @@ class _EmailCodePageState extends State<_EmailCodePage> {
     if (value.contains('rate limit')) {
       return 'Слишком много запросов. Попробуй немного позже.';
     }
-    return value.replaceFirst('AuthException: ', '');
+    return value.replaceFirst('FileMostApiException: ', '');
   }
 
   @override
@@ -520,7 +489,7 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final email = Supabase.instance.client.auth.currentUser?.email ?? '';
+    final email = FileMostApi.instance.email;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -534,7 +503,7 @@ class HomePage extends StatelessWidget {
                     const Expanded(child: _Brand()),
                     IconButton(
                       tooltip: 'Выйти',
-                      onPressed: () => Supabase.instance.client.auth.signOut(),
+                      onPressed: () => FileMostApi.instance.signOut(),
                       icon: const Icon(Icons.logout_rounded, color: _muted),
                     ),
                   ],
@@ -677,7 +646,7 @@ class _SendPageState extends State<SendPage> {
       if (!mounted) return;
       setState(() {
         _status = 'Не удалось подключиться.';
-        _error = error.toString().replaceFirst('FunctionException: ', '');
+        _error = error.toString().replaceFirst('FileMostApiException: ', '');
       });
     } finally {
       if (mounted) setState(() => _connecting = false);
@@ -972,7 +941,7 @@ class _ReceivePageState extends State<ReceivePage> {
       if (!mounted) return;
       setState(() {
         _creating = false;
-        _error = error.toString().replaceFirst('FunctionException: ', '');
+        _error = error.toString().replaceFirst('FileMostApiException: ', '');
       });
     }
   }
