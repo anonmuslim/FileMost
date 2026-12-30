@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=FileMost
+GenericName=File transfer
+Comment=Send and receive files between your devices
+Exec=filemost
+Icon=filemost
+Terminal=false
+StartupNotify=true
+Categories=Network;Utility;
