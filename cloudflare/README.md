@@ -1,57 +1,41 @@
 # FileMost on Cloudflare
 
-This Worker replaces the Rust/SQLite/local-disk server with Cloudflare Workers, D1 and R2 while preserving the API paths used by Android, Linux and Windows clients.
+This Worker replaces the Rust/SQLite/local-disk server with Cloudflare Workers, D1 and R2. The deployment script creates the D1 database and R2 bucket when they do not already exist, applies migrations, configures Worker secrets, and deploys the Worker.
 
-## Requirements
+## Cloudflare Workers Builds settings
 
-- A Cloudflare account managed by an adult account holder (follow Cloudflare's age requirements).
-- Node.js 20+ and npm.
-- A Resend account and verified sender domain for sending login codes to arbitrary users. Cloudflare Email Routing is inbound forwarding, not a general transactional outbound email API.
-- Cloudflare Workers, D1 and R2 enabled for the account.
+Set the project root directory to `cloudflare` and use:
 
-## Create resources
+- Build command: `npm install`
+- Deploy command: `npm run deploy`
+- Preview command: `npx wrangler dev`
 
-Run from this directory:
+## Required build environment variables / secrets
 
-```bash
-npm install
-npx wrangler d1 create filemost-db
-npx wrangler r2 bucket create filemost-files
-```
+Add these in the Cloudflare build environment. Do not commit them or paste them into chat.
 
-Copy the D1 database ID printed by Wrangler into `database_id` in `wrangler.toml`, replacing `REPLACE_WITH_D1_DATABASE_ID`.
+- `CLOUDFLARE_API_TOKEN`: a scoped API token for the account.
+- `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account ID.
+- `APP_SECRET`: a random value of at least 32 characters. Keep it stable between deployments.
+- `RESEND_API_KEY`: API key for Resend.
+- `EMAIL_FROM`: a sender address verified in Resend, for example `FileMost <login@your-domain.example>`.
 
-Apply the schema:
+The Cloudflare token needs access to manage the Worker, create/manage D1 databases, and create/manage R2 buckets. Use the narrowest account scope possible. Because the deployment creates the Worker if it does not yet exist, the token must also have permission to create Workers. Cloudflare may label these permissions/roles differently in its dashboard.
 
-```bash
-npx wrangler d1 migrations apply filemost-db --remote
-```
+For an existing Worker, Cloudflare documents the Workers Editor role for deployment; creating a new Worker requires Workers Admin at the product scope. D1 and R2 permissions are required for the resource-provisioning steps. See the [Cloudflare Workers authorization guide](https://developers.cloudflare.com/workers/authorization/) and [API token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/).
 
-Set secrets (never commit these values):
+## Email delivery
 
-```bash
-npx wrangler secret put APP_SECRET
-npx wrangler secret put RESEND_API_KEY
-npx wrangler secret put EMAIL_FROM
-```
+Login codes are sent through Resend. Cloudflare does not provide unrestricted transactional outbound email for this application by itself. To send login codes to arbitrary users, the sender domain must be verified with Resend. A test sender may have recipient restrictions.
 
-- `APP_SECRET`: generate a random secret of at least 32 characters.
-- `RESEND_API_KEY`: API key from Resend.
-- `EMAIL_FROM`: a verified sender such as `FileMost <login@your-domain.example>`.
+## Deployment behavior
 
-Deploy:
+The script is safe to re-run: it reuses the named D1 database and R2 bucket, applies only pending migrations, updates the three Worker secrets, and deploys. It writes the discovered D1 ID into the checked-out build's `wrangler.toml`; it does not commit account identifiers or credentials back to the repository.
 
-```bash
-npm run deploy
-```
+## Limits and security
 
-Wrangler prints the public `workers.dev` URL. Test it by opening `https://YOUR-WORKER.workers.dev/health`. Configure that exact URL in the FileMost app's server address screen. For repeatable client builds, use the same URL as `FILEMOST_SERVER_URL`.
-
-## API compatibility and limitations
-
-- Preserves the client API routes for email code login, session auth, six-digit pairing, upload, list, download and delete.
-- Email codes are delivered through Resend; Cloudflare alone does not provide unrestricted transactional outbound email on the free plan.
-- File payload limit defaults to 50 MB. Worker request-body limits and account plan limits may be lower than this in some situations; verify with real uploads before public use.
+- File payload limit defaults to 50 MB. Verify real uploads against the account's current Worker request-body limits before public use.
 - Files are stored in R2; metadata and authentication state are stored in D1.
-- This is a first Cloudflare port. It needs staging tests and security review before public production use. HTTPS is not end-to-end encryption; the service operator can access stored files.
-- R2/D1/Workers have usage quotas and may incur charges if limits or paid features are enabled. Check the current Cloudflare dashboard and pricing before enabling billing or accepting public traffic.
+- HTTPS is not end-to-end encryption; the service operator can access stored files.
+- This is an initial Cloudflare port. Run staging tests and a security review before public production use.
+- Cloudflare and Resend have quotas and may incur charges depending on plan and usage. Check account pricing/limits before enabling public traffic.
