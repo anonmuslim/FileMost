@@ -105,7 +105,7 @@ jobs:
           set -euxo pipefail
           DEB_FILE="$(find build/debian -maxdepth 1 -name '*.deb' -print -quit)"
           test -n "$DEB_FILE"
-          sudo apt-get install -y "$DEB_FILE"
+          sudo apt-get install -y "./$DEB_FILE"
           ldd /opt/filemost/filemost | tee /tmp/filemost-ldd.txt
           ! grep -q 'not found' /tmp/filemost-ldd.txt
           ldconfig -p | grep -q 'libGLESv2.so.2'
