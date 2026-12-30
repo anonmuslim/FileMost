@@ -7,7 +7,7 @@
     "deploy": "node scripts/deploy.mjs",
     "dev": "wrangler dev",
     "types": "wrangler types",
-    "test": "tsc --noEmit"
+    "test": "tsc --noEmit && node --check scripts/deploy.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "*",
