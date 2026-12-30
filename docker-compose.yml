@@ -1,0 +1,34 @@
+services:
+  filemost-server:
+    build: ./server
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      BIND: 0.0.0.0:8080
+      DATABASE_PATH: /data/filemost.sqlite
+      STORAGE_PATH: /data/files
+    volumes:
+      - filemost_data:/data
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - filemost-server
+    environment:
+      FILEMOST_DOMAIN: ${FILEMOST_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  filemost_data:
+  caddy_data:
+  caddy_config:
