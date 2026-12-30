@@ -26,3 +26,10 @@ build/
 # OS files
 .DS_Store
 Thumbs.db
+
+# FileMost Server
+/server/target/
+/server/data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
