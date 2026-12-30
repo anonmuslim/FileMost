@@ -36,9 +36,9 @@ Files are relayed through the server; devices do not need to be on the same Wi-F
 
 ## Deployment
 
-Docker Compose runs the Rust API and Caddy. Caddy terminates HTTPS and reverse-proxies requests to the API container. SQLite and uploaded files live in the persistent `filemost_data` volume. Email delivery uses SMTP configured only on the server.
+The default deployment target is Railway Free (`railway.json` + `server/Dockerfile`): the platform provides HTTPS, injects `PORT`, and mounts a persistent volume at `/data` where `filemost.sqlite` and `files/` live. The service sleeps when idle and wakes on the next request. Email delivery uses SMTP configured only in the service's environment variables.
 
-See [server-deploy.md](server-deploy.md) for deployment instructions.
+A self-hosted Docker Compose + Caddy setup is also available; see [railway-deploy.md](railway-deploy.md) and [server-deploy.md](server-deploy.md).
 
 ## Current limitations
 

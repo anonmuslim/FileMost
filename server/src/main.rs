@@ -29,7 +29,7 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 use tokio::{fs, net::TcpListener, time::{sleep, Duration}};
-use tower_http::cors::CorsLayer;
+use tower_http::{cors::CorsLayer, limit::RequestBodyLimitLayer};
 use uuid::Uuid;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -227,10 +227,14 @@ async fn send_email_code(email: &str, code: &str) -> anyhow::Result<()> {
         .body(format!(
             "Код для входа в FileMost: {code}\n\nКод действует 10 минут. Никому его не сообщайте."
         ))?;
-    let mailer = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host)?
-        .port(port)
-        .credentials(Credentials::new(username, password))
-        .build();
+    let mailer = if port == 465 {
+        AsyncSmtpTransport::<Tokio1Executor>::relay(&host)?
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host)?
+    }
+    .port(port)
+    .credentials(Credentials::new(username, password))
+    .build();
     mailer.send(message).await?;
     Ok(())
 }
@@ -533,6 +537,37 @@ async fn cleanup_loop(state: AppState) {
     }
 }
 
+const SCHEMA: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS email_codes(email TEXT PRIMARY KEY,code_hash TEXT NOT NULL,expires_at INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS auth_rate_limits(email TEXT PRIMARY KEY,window_started_at INTEGER NOT NULL,requests INTEGER NOT NULL,last_requested_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS auth_tokens(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS pairing_sessions(id TEXT PRIMARY KEY,code_hash TEXT NOT NULL UNIQUE,receiver_id TEXT NOT NULL REFERENCES users(id),sender_id TEXT REFERENCES users(id),status TEXT NOT NULL,expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS pairing_attempts(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,window_started_at INTEGER NOT NULL,attempts INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS transfer_items(id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES pairing_sessions(id) ON DELETE CASCADE,sender_id TEXT NOT NULL REFERENCES users(id),file_name TEXT NOT NULL,bytes INTEGER NOT NULL,storage_name TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS transfer_items_session_idx ON transfer_items(session_id,created_at)",
+    "CREATE INDEX IF NOT EXISTS pairing_sessions_expiry_idx ON pairing_sessions(expires_at)",
+];
+
+fn create_app(state: AppState) -> Router {
+    let body_limit = state.max_file_bytes + 64 * 1024;
+    Router::new()
+        .route("/health", get(health))
+        .route("/v1/auth/request-code", post(request_email_code))
+        .route("/v1/auth/verify-code", post(verify_email_code))
+        .route("/v1/auth/me", get(me))
+        .route("/v1/auth/logout", post(logout))
+        .route("/v1/pairings", post(create_pairing))
+        .route("/v1/pairings/join", post(join_pairing))
+        .route("/v1/sessions/:session_id", get(get_session))
+        .route("/v1/sessions/:session_id/items", get(list_items).post(upload_item))
+        .route("/v1/sessions/:session_id/items/:item_id/download", get(download_item))
+        .route("/v1/sessions/:session_id/items/:item_id", delete(delete_item))
+        .layer(RequestBodyLimitLayer::new(body_limit))
+        .layer(CorsLayer::new())
+        .with_state(state)
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -553,18 +588,7 @@ async fn main() -> anyhow::Result<()> {
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal);
     let db = SqlitePoolOptions::new().max_connections(10).connect_with(options).await?;
-    let schema = [
-        "CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS email_codes(email TEXT PRIMARY KEY,code_hash TEXT NOT NULL,expires_at INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)",
-        "CREATE TABLE IF NOT EXISTS auth_rate_limits(email TEXT PRIMARY KEY,window_started_at INTEGER NOT NULL,requests INTEGER NOT NULL,last_requested_at INTEGER NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS auth_tokens(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS pairing_sessions(id TEXT PRIMARY KEY,code_hash TEXT NOT NULL UNIQUE,receiver_id TEXT NOT NULL REFERENCES users(id),sender_id TEXT REFERENCES users(id),status TEXT NOT NULL,expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS pairing_attempts(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,window_started_at INTEGER NOT NULL,attempts INTEGER NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS transfer_items(id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES pairing_sessions(id) ON DELETE CASCADE,sender_id TEXT NOT NULL REFERENCES users(id),file_name TEXT NOT NULL,bytes INTEGER NOT NULL,storage_name TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL)",
-        "CREATE INDEX IF NOT EXISTS transfer_items_session_idx ON transfer_items(session_id,created_at)",
-        "CREATE INDEX IF NOT EXISTS pairing_sessions_expiry_idx ON pairing_sessions(expires_at)",
-    ];
-    for statement in schema { sqlx::query(statement).execute(&db).await?; }
+    for statement in SCHEMA { sqlx::query(statement).execute(&db).await?; }
 
     let state = AppState {
         db,
@@ -574,22 +598,12 @@ async fn main() -> anyhow::Result<()> {
     };
     tokio::spawn(cleanup_loop(state.clone()));
 
-    let app = Router::new()
-        .route("/health", get(health))
-        .route("/v1/auth/request-code", post(request_email_code))
-        .route("/v1/auth/verify-code", post(verify_email_code))
-        .route("/v1/auth/me", get(me))
-        .route("/v1/auth/logout", post(logout))
-        .route("/v1/pairings", post(create_pairing))
-        .route("/v1/pairings/join", post(join_pairing))
-        .route("/v1/sessions/:session_id", get(get_session))
-        .route("/v1/sessions/:session_id/items", get(list_items).post(upload_item))
-        .route("/v1/sessions/:session_id/items/:item_id/download", get(download_item))
-        .route("/v1/sessions/:session_id/items/:item_id", delete(delete_item))
-        .layer(CorsLayer::permissive())
-        .with_state(state);
+    let app = create_app(state);
 
-    let bind = env::var("BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
+    // Railway injects PORT; docker-compose sets BIND explicitly.
+    let bind = env::var("BIND").unwrap_or_else(|_| {
+        format!("0.0.0.0:{}", env::var("PORT").unwrap_or_else(|_| "8080".into()))
+    });
     let address: SocketAddr = bind.parse()?;
     let listener = TcpListener::bind(address).await?;
     tracing::info!("FileMost Server listening on {address}");
@@ -600,6 +614,57 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    async fn test_state() -> (AppState, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("filemost-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let db_path = dir.join("filemost.sqlite");
+        let options = SqliteConnectOptions::from_str(&format!("sqlite://{}", db_path.display()))
+            .unwrap()
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .journal_mode(SqliteJournalMode::Wal);
+        let db = SqlitePoolOptions::new().max_connections(4).connect_with(options).await.unwrap();
+        for statement in SCHEMA {
+            sqlx::query(statement).execute(&db).await.unwrap();
+        }
+        let state = AppState {
+            db,
+            secret: "test-secret-at-least-32-characters-long".into(),
+            storage: dir.join("files"),
+            max_file_bytes: 1000,
+        };
+        (state, dir)
+    }
+
+    async fn seed_user(state: &AppState, email: &str, code: &str) -> String {
+        sqlx::query("INSERT INTO email_codes(email,code_hash,expires_at,attempts) VALUES(?,?,?,0)")
+            .bind(email)
+            .bind(keyed_hash(&state.secret, &format!("email-code:{email}"), code))
+            .bind(now() + 600)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let body = serde_json::json!({ "email": email, "code": code }).to_string();
+        let response = create_app(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/auth/verify-code")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let data: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        data["token"].as_str().unwrap().to_string()
+    }
+
     #[test]
     fn filenames_are_safe() {
         assert_eq!(safe_filename(r"..\private\bad?.txt"), "bad_.txt");
@@ -612,5 +677,147 @@ mod tests {
         let b = random_token();
         assert_ne!(a, b);
         assert_ne!(keyed_hash("secret", "a", "value"), keyed_hash("secret", "b", "value"));
+    }
+    #[test]
+    fn emails_are_validated() {
+        assert_eq!(parse_email(" User@Example.COM ").unwrap(), "user@example.com");
+        assert!(parse_email("not-an-email").is_err());
+        assert!(parse_email("@example.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn auth_pairing_and_file_transfer_round_trip() {
+        let (state, dir) = test_state().await;
+        let app = create_app(state.clone());
+        let receiver_token = seed_user(&state, "receiver@example.com", "123456").await;
+        let sender_token = seed_user(&state, "sender@example.com", "654321").await;
+
+        let pairing = app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/pairings")
+                    .header(header::AUTHORIZATION, format!("Bearer {receiver_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pairing.status(), StatusCode::OK);
+        let pairing: serde_json::Value =
+            serde_json::from_slice(&to_bytes(pairing.into_body(), 4096).await.unwrap()).unwrap();
+        let session_id = pairing["session_id"].as_str().unwrap();
+        let code = pairing["code"].as_str().unwrap().to_string();
+        assert_eq!(code.len(), 6);
+
+        let joined = app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/pairings/join")
+                    .header(header::AUTHORIZATION, format!("Bearer {sender_token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::json!({ "code": code }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(joined.status(), StatusCode::OK);
+
+        let payload = b"hello filemost".to_vec();
+        let upload = app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/sessions/{session_id}/items?name=hello.txt"))
+                    .header(header::AUTHORIZATION, format!("Bearer {sender_token}"))
+                    .body(Body::from(payload.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upload.status(), StatusCode::OK);
+        let item: serde_json::Value =
+            serde_json::from_slice(&to_bytes(upload.into_body(), 4096).await.unwrap()).unwrap();
+        let item_id = item["id"].as_str().unwrap().to_string();
+        assert_eq!(item["file_name"], "hello.txt");
+        assert_eq!(item["bytes"], payload.len() as i64);
+
+        let items_uri = format!("/v1/sessions/{session_id}/items");
+        let wrong_role = app.clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&items_uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {sender_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wrong_role.status(), StatusCode::FORBIDDEN);
+
+        let listed = app.clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&items_uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {receiver_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed.status(), StatusCode::OK);
+        let listed: serde_json::Value =
+            serde_json::from_slice(&to_bytes(listed.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+
+        let download_uri = format!("/v1/sessions/{session_id}/items/{item_id}/download");
+        let downloaded = app.clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&download_uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {receiver_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(downloaded.status(), StatusCode::OK);
+        assert_eq!(to_bytes(downloaded.into_body(), 2048).await.unwrap().as_ref(), payload.as_slice());
+
+        let delete_uri = format!("/v1/sessions/{session_id}/items/{item_id}");
+        let deleted = app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(&delete_uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {receiver_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(deleted.status(), StatusCode::OK);
+        let storage_name = sqlx::query("SELECT storage_name FROM transfer_items WHERE id=?")
+            .bind(&item_id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap();
+        assert!(storage_name.is_none());
+        let remaining: Vec<_> = std::fs::read_dir(dir.join("files")).unwrap().collect();
+        assert!(remaining.is_empty());
+
+        let oversized = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(&items_uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {sender_token}"))
+                    .body(Body::from(vec![0u8; 1001]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 }

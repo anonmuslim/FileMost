@@ -2,6 +2,14 @@
 
 Self-hosted API used by every FileMost client (Android, Linux, Windows). It replaces Supabase Auth, Edge Functions, Postgres metadata and Storage with one Rust service, SQLite and private disk storage.
 
+## Deploy on Railway Free (recommended)
+
+`railway.json` at the repository root builds `server/Dockerfile`. Create a Railway
+service from this GitHub repo, set `APP_SECRET` and SMTP variables, attach a persistent
+volume at `/data`, and use the automatic `https://...up.railway.app` address.
+The server binds to `0.0.0.0:$PORT` (Railway injects `PORT`); SQLite and uploaded files
+live under `/data`. See [docs/railway-deploy.md](../docs/railway-deploy.md).
+
 ## Deploy on a public Linux server
 
 1. Point a DNS A/AAAA record for your domain to the server public IP.

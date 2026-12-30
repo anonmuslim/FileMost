@@ -39,6 +39,20 @@ class FileMostApi {
     final preferences = await SharedPreferences.getInstance();
     _token = preferences.getString('filemost_auth_token');
     _email = preferences.getString('filemost_auth_email');
+    if (_token != null && AppConfig.isConfigured) {
+      try {
+        await getJson('v1/auth/me');
+      } on FileMostApiException catch (error) {
+        if (error.statusCode == 401) {
+          await preferences.remove('filemost_auth_token');
+          await preferences.remove('filemost_auth_email');
+          _token = null;
+          _email = null;
+        }
+      } catch (_) {
+        // Keep the cached session when the server is temporarily unreachable.
+      }
+    }
     authenticated.value = isAuthenticated;
   }
 

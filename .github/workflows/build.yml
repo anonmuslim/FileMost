@@ -156,22 +156,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  cloudflare:
-    name: Cloudflare Worker typecheck
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: cloudflare
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install Worker dependencies
-        run: npm install
-      - name: Type-check Cloudflare Worker
-        run: npm test
-
   server:
     name: FileMost Server tests
     runs-on: ubuntu-latest

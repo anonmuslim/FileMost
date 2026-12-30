@@ -16,7 +16,7 @@ FileMost is a cross-platform file-transfer app for **Android, Linux and Windows*
 
 The backend is a Rust service with SQLite metadata and private file storage on the server disk. It handles email codes, account sessions, pairing codes, transfer permissions, uploads, downloads and cleanup.
 
-The service is included in this repository under `server/`. Deploy it with Docker Compose and Caddy using [docs/server-deploy.md](docs/server-deploy.md). A public domain, a server host and SMTP credentials are required for real internet transfers and email sign-in. GitHub Actions only builds and tests the project; it does not host the API or relay files.
+The service is included in this repository under `server/`. The recommended free deployment is **Railway** (no credit card, persistent `/data` volume, automatic HTTPS): see [docs/railway-deploy.md](docs/railway-deploy.md). A self-hosted Docker Compose + Caddy setup is also documented in [docs/server-deploy.md](docs/server-deploy.md). SMTP credentials are required for email sign-in. GitHub Actions only builds and tests the project; it does not host the API or relay files.
 
 ## Internet transfer model and limits
 
@@ -41,7 +41,7 @@ The Linux job installs the generated `.deb`, checks linked libraries and runs th
 
 ## Security notes
 
-- The API must be exposed over HTTPS. The included Caddy setup obtains TLS certificates automatically once the DNS record and public ports are ready.
+- The API must be exposed over HTTPS. Railway provides HTTPS automatically; the optional self-hosted Caddy setup obtains TLS certificates once the DNS record and public ports are ready.
 - Login tokens, pairing codes and email codes are stored hashed on the server.
 - Transfer files are stored privately on the server's data volume and removed after the receiver acknowledges a successful download; abandoned sessions are cleaned up periodically.
 - HTTPS protects traffic between clients and the server, but files are **not end-to-end encrypted** in this version. The server administrator can access files while they are stored there.
