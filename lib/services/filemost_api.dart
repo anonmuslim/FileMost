@@ -94,6 +94,18 @@ class FileMostApi {
     return _asMap(result);
   }
 
+  Future<List<Map<String, dynamic>>> getList(String path) async {
+    final result = await _request('GET', path);
+    if (result is! List) {
+      throw const FileMostApiException('Сервер вернул неожиданный список.');
+    }
+    return result.map((item) {
+      if (item is Map<String, dynamic>) return item;
+      if (item is Map) return Map<String, dynamic>.from(item);
+      throw const FileMostApiException('В списке есть неверная запись.');
+    }).toList();
+  }
+
   Future<Map<String, dynamic>> postJson(
     String path, {
     required Map<String, dynamic> body,
