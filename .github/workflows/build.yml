@@ -55,12 +55,10 @@ jobs:
         run: flutter test
       - name: Build Android APK
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          FILEMOST_SERVER_URL: ${{ secrets.FILEMOST_SERVER_URL }}
         run: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+            --dart-define=FILEMOST_SERVER_URL="$FILEMOST_SERVER_URL"
       - uses: actions/upload-artifact@v4
         with:
           name: filemost-android-apk
@@ -92,12 +90,10 @@ jobs:
       - run: flutter pub get
       - name: Build Linux bundle
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          FILEMOST_SERVER_URL: ${{ secrets.FILEMOST_SERVER_URL }}
         run: |
           flutter build linux --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+            --dart-define=FILEMOST_SERVER_URL="$FILEMOST_SERVER_URL"
       - name: Build Debian package
         run: bash packaging/build-linux-deb.sh
       - name: Install package and verify runtime dependencies
@@ -150,13 +146,28 @@ jobs:
       - run: flutter pub get
       - name: Build Windows bundle
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          FILEMOST_SERVER_URL: ${{ secrets.FILEMOST_SERVER_URL }}
         run: |
-          flutter build windows --release --dart-define="SUPABASE_URL=$env:SUPABASE_URL" --dart-define="SUPABASE_PUBLISHABLE_KEY=$env:SUPABASE_PUBLISHABLE_KEY"
+          flutter build windows --release --dart-define="FILEMOST_SERVER_URL=$env:FILEMOST_SERVER_URL"
       - uses: actions/upload-artifact@v4
         with:
           name: filemost-windows
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: 7
+
+  server:
+    name: FileMost Server tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - name: Test FileMost Server
+        run: cargo test --manifest-path server/Cargo.toml
+      - name: Build server container
+        run: docker build -t filemost-server:ci ./server
