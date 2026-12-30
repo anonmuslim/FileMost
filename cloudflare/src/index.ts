@@ -80,10 +80,10 @@ async function handle(req: Request, env: Env): Promise<Response> {
     const expected=await hash(env,"email-code:"+email,code);
     if (expected!==row.code_hash) { await env.DB.prepare("UPDATE email_codes SET attempts=attempts+1 WHERE email=?").bind(email).run(); return fail(400,"Неверный код. Проверьте письмо и попробуйте ещё раз."); }
     const userId=uuid(), t=now(), token=randomToken(), tokenHash=await hash(env,"auth-token",token);
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM email_codes WHERE email=? AND code_hash=?").bind(email,row.code_hash),
-      env.DB.prepare("INSERT OR IGNORE INTO users(id,email,created_at) VALUES(?,?,?)").bind(userId,email,t)
-    ]);
+    const consumed=await env.DB.prepare("DELETE FROM email_codes WHERE email=? AND code_hash=? AND expires_at>? AND attempts<5")
+      .bind(email,row.code_hash,t).run();
+    if (!consumed.meta.changes) return fail(400,"Код уже использован или истёк. Запросите новый.");
+    await env.DB.prepare("INSERT OR IGNORE INTO users(id,email,created_at) VALUES(?,?,?)").bind(userId,email,t).run();
     const user=await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first<{id:string}>();
     if (!user) return fail(500,"Не удалось создать аккаунт.");
     await env.DB.prepare("INSERT INTO auth_tokens(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)").bind(tokenHash,user.id,t+30*86400,t).run();
