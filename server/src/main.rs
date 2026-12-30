@@ -402,7 +402,12 @@ async fn list_items(
     let expires_at: i64 = session.try_get("expires_at").map_err(|_| ApiError::internal())?;
     let status: String = session.try_get("status").map_err(|_| ApiError::internal())?;
     if user.id != receiver_id { return Err(ApiError::forbidden("Получать файлы может только устройство-получатель.")); }
-    if status != "active" || expires_at <= now() { return Err(ApiError::missing("Сеанс передачи истёк или ещё не подключён.")); }
+    if expires_at <= now() || (status != "active" && status != "waiting") {
+        return Err(ApiError::missing("Сеанс передачи истёк."));
+    }
+    // The receiver polls before a sender joins. Return an empty queue while the
+    // pairing code is waiting rather than making the client show a false error.
+    if status == "waiting" { return Ok(Json(Vec::new())); }
     let rows = sqlx::query("SELECT id,file_name,bytes,created_at FROM transfer_items WHERE session_id=? ORDER BY created_at")
         .bind(&session_id).fetch_all(&state.db).await.map_err(|_| ApiError::internal())?;
     let mut items = Vec::with_capacity(rows.len());
