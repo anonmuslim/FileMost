@@ -13,7 +13,7 @@ use lettre::{
     transport::smtp::{authentication::Credentials, AsyncSmtpTransport},
     AsyncTransport, Message, Tokio1Executor,
 };
-use rand::{rngs::OsRng, Rng};
+use rand::{rngs::OsRng, Rng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use sqlx::{
@@ -116,12 +116,14 @@ fn keyed_hash(secret: &str, purpose: &str, value: &str) -> String {
 
 fn random_token() -> String {
     let mut bytes = [0u8; 32];
-    OsRng.fill(&mut bytes);
+    let mut rng = OsRng;
+    rng.fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
 fn random_code() -> String {
-    format!("{:06}", OsRng.gen_range(0..1_000_000u32))
+    let mut rng = OsRng;
+    format!("{:06}", rng.gen_range(0..1_000_000u32))
 }
 
 fn safe_filename(input: &str) -> String {
