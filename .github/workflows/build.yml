@@ -45,7 +45,7 @@ jobs:
           if permission not in source:
               source = source.replace(
                   "<application",
-                  f'<uses-permission android:name="{permission}" />\n    <application',
+                  f'<uses-permission android:name="{permission}" />\\n    <application',
                   1,
               )
           manifest.write_text(source, encoding="utf-8")
@@ -58,8 +58,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          flutter build apk --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+          flutter build apk --release \\
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \\
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
       - uses: actions/upload-artifact@v4
         with:
@@ -69,18 +69,22 @@ jobs:
           retention-days: 7
 
   linux:
-    name: Linux bundle
-    runs-on: ubuntu-latest
+    name: Linux DEB and bundle
+    # Build on the oldest supported Ubuntu base so the binary works on
+    # Linux Mint 21/22 and newer Ubuntu-based distributions.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - name: Install Linux build dependencies
+      - name: Install Linux build and runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config \\
+            libgtk-3-dev libstdc++-12-dev libgles2 libegl1 libgl1-mesa-dri \\
+            xdg-utils xvfb xauth
       - name: Generate Linux platform files
         run: |
           flutter create --platforms=linux --project-name=filemost --org=app.filemost _platform_bootstrap
@@ -91,9 +95,37 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          flutter build linux --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+          flutter build linux --release \\
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \\
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+      - name: Build Debian package
+        run: bash packaging/build-linux-deb.sh
+      - name: Install package and verify runtime dependencies
+        run: |
+          set -euxo pipefail
+          DEB_FILE="$(find build/debian -maxdepth 1 -name '*.deb' -print -quit)"
+          test -n "$DEB_FILE"
+          sudo apt-get install -y "$DEB_FILE"
+          ldd /opt/filemost/filemost | tee /tmp/filemost-ldd.txt
+          ! grep -q 'not found' /tmp/filemost-ldd.txt
+          ldconfig -p | grep -q 'libGLESv2.so.2'
+      - name: Smoke-test graphical application startup
+        run: |
+          set +e
+          timeout 10s xvfb-run -a env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 /usr/bin/filemost > /tmp/filemost-startup.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/filemost-startup.log
+          if [ "$status" -ne 124 ]; then
+            echo "FileMost did not stay running for the startup smoke test (exit=$status)." >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: filemost-linux-deb
+          path: build/debian/*.deb
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: filemost-linux
