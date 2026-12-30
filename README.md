@@ -1,45 +1,48 @@
 # FileMost
 
-FileMost is a cross-platform file-transfer app for Android, Linux and Windows.
+FileMost is a cross-platform file-transfer app for **Android, Linux and Windows**. All three clients use the same self-hosted **FileMost Server** API.
 
-## Current implementation
+## What is implemented in the client
 
-- Email sign-in and registration using a one-time email code (OTP).
-- Six-digit pairing code for device-to-device transfer; no QR scanner is used.
-- Pairing codes expire after 10 minutes and can be claimed only once.
-- Cross-network transfer through a private Supabase Storage bucket.
+- Email registration and sign-in using a six-digit one-time code.
+- Six-digit device pairing code (no QR scanner required).
+- Cloud-relayed sending between different networks.
+- Local-network transfer remains available.
 - Received files are saved in a FileMost folder under Downloads when available, otherwise in app documents.
-- Light Material 3 interface with a simpler send/receive flow.
-- Supabase Edge Functions hash pairing codes with a server-only HMAC pepper and throttle code guesses.
-- Supabase Row Level Security restricts session metadata and file objects to the paired accounts.
+- Light Material 3 interface.
+- One shared Flutter client codebase and one API contract for Android, Linux and Windows.
+
+## Our own backend (no Supabase)
+
+The backend is a Rust service with SQLite metadata and private file storage on the server disk. It handles email codes, account sessions, pairing codes, transfer permissions, uploads, downloads and cleanup.
+
+The service is included in this repository under `server/`. Deploy it with Docker Compose and Caddy using [docs/server-deploy.md](docs/server-deploy.md). A public domain, a server host and SMTP credentials are required for real internet transfers and email sign-in. GitHub Actions only builds and tests the project; it does not host the API or relay files.
 
 ## Internet transfer model and limits
 
-Internet transfers are cloud-relayed: the sender uploads to a private cloud bucket and the recipient downloads from it. Devices do not need to be on the same Wi-Fi network. This is not peer-to-peer WebRTC.
+Transfers between different networks use an HTTPS relay: the sender uploads to FileMost Server and the recipient downloads the file. This is not peer-to-peer WebRTC.
 
-Email sign-in uses a six-digit one-time code sent to the address entered in the app (Gmail addresses work like any other email address). This is email OTP, not a separate Google OAuth button. The Supabase email template and SMTP delivery must be configured before real users can receive codes.
-
-The app currently enforces a **50 MB limit per file** to match the Supabase Free-plan upload ceiling. Larger files need a larger configured project limit and a matching app/schema limit, or a separately implemented peer-to-peer transport. The cloud upload is not resumable yet; keep the app open during a transfer.
-
-## Backend setup required
-
-A successful Flutter build does not by itself activate the cloud service. Create a Supabase project and complete the steps in [docs/cloud-setup.md](docs/cloud-setup.md).
-
-The Android, Linux and Windows builds can be created without backend secrets. On first launch, enter the Supabase Project URL and Publishable key in the app; the settings are saved on that device. Optionally provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build secrets to preconfigure your own builds. The database, Edge Functions, and SMTP still need a one-time deployment; see [docs/cloud-setup.md](docs/cloud-setup.md).
+- Maximum file size is 50 MB by default.
+- Pairing codes expire after 10 minutes and can be used once.
+- A paired transfer session lasts up to 24 hours.
+- Login codes expire after 10 minutes and are limited to five verification attempts.
+- The receiver should keep the Receive screen open until files arrive.
+- Uploads are not resumable yet.
 
 ## Build targets
 
 GitHub Actions builds:
 - Android release APK
-- Linux release bundle
+- Linux release bundle and installable `.deb`
 - Windows release bundle
+- Rust backend tests and Docker image build
 
-The workflow runs Flutter unit tests before the Android build.
+The Linux job installs the generated `.deb`, checks linked libraries and runs the app in a virtual display as a startup smoke test. Android, Linux and Windows all receive the same optional `FILEMOST_SERVER_URL` build setting. When it is not supplied, the app asks for the server URL on first launch.
 
 ## Security notes
 
-- The Supabase publishable key is a client key and is protected by database/storage RLS policies. It is not a substitute for access policies.
-- The Supabase service-role/secret key and `PAIRING_CODE_PEPPER` must stay server-side. Never add them to Flutter build arguments or commit them.
-- Private files are accessible only to the authenticated accounts that belong to the transfer session.
-- The cloud bucket is private; HTTPS is used for client-to-Supabase traffic.
-- Configure an SMTP provider for reliable production email delivery and change the Supabase email template to send `{{ .Token }}` instead of a magic link.
+- The API must be exposed over HTTPS. The included Caddy setup obtains TLS certificates automatically once the DNS record and public ports are ready.
+- Login tokens, pairing codes and email codes are stored hashed on the server.
+- Transfer files are stored privately on the server's data volume and removed after the receiver acknowledges a successful download; abandoned sessions are cleaned up periodically.
+- HTTPS protects traffic between clients and the server, but files are **not end-to-end encrypted** in this version. The server administrator can access files while they are stored there.
+- Keep `.env`, `APP_SECRET`, SMTP credentials and the server's data volume private. Never embed server secrets in Android, Linux or Windows builds.
