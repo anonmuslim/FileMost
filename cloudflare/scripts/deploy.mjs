@@ -111,11 +111,16 @@ if (bucket.status !== 0) {
 console.log("Applying FileMost D1 migrations...");
 wrangler(["d1", "migrations", "apply", "filemost-db", "--remote"]);
 
+// Create the Worker before attaching secrets; Wrangler's secret command
+// targets an existing Worker.
+console.log("Creating/updating FileMost Worker...");
+wrangler(["deploy"]);
+
 for (const key of ["APP_SECRET", "RESEND_API_KEY", "EMAIL_FROM"]) {
   console.log(`Updating Worker secret: ${key}`);
   wrangler(["secret", "put", key], { input: `${process.env[key]}\n` });
 }
 
-console.log("Deploying FileMost Worker...");
+console.log("Publishing final Worker version...");
 wrangler(["deploy"]);
 console.log("FileMost deployment command completed.");
