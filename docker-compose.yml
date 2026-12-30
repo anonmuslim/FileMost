@@ -19,6 +19,7 @@ services:
       - filemost-server
     environment:
       FILEMOST_DOMAIN: ${FILEMOST_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
     ports:
       - "80:80"
       - "443:443"
