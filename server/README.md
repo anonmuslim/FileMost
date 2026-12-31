@@ -2,13 +2,15 @@
 
 Self-hosted API used by every FileMost client (Android, Linux, Windows). It replaces Supabase Auth, Edge Functions, Postgres metadata and Storage with one Rust service, SQLite and private disk storage.
 
-## Deploy on Railway Free (recommended)
+## Deploy on Altare Always Free (recommended)
 
-`railway.json` at the repository root builds `server/Dockerfile`. Create a Railway
-service from this GitHub repo, set `APP_SECRET` and SMTP variables, attach a persistent
-volume at `/data`, and use the automatic `https://...up.railway.app` address.
-The server binds to `0.0.0.0:$PORT` (Railway injects `PORT`); SQLite and uploaded files
-live under `/data`. See [docs/railway-deploy.md](../docs/railway-deploy.md).
+CI publishes `ghcr.io/anonmuslim/filemost:latest` from `server/Dockerfile` (or build locally).
+In Altare Console create a Docker image app: image `ghcr.io/anonmuslim/filemost:latest`,
+port `8080`, data folder `/data`, variable `BIND=0.0.0.0:8080` plus `APP_SECRET` and
+SMTP variables. Use the automatic `https://<app>.go.altare.global` address.
+SQLite and uploaded files live under `/data` and persist across redeploys. See
+[docs/altare-deploy.md](../docs/altare-deploy.md). Railway instructions are kept in
+[docs/railway-deploy.md](../docs/railway-deploy.md) as a reference.
 
 ## Deploy on a public Linux server
 

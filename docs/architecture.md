@@ -36,9 +36,9 @@ Files are relayed through the server; devices do not need to be on the same Wi-F
 
 ## Deployment
 
-The default deployment target is Railway Free (`railway.json` + `server/Dockerfile`): the platform provides HTTPS, injects `PORT`, and mounts a persistent volume at `/data` where `filemost.sqlite` and `files/` live. The service sleeps when idle and wakes on the next request. Email delivery uses SMTP configured only in the service's environment variables.
+The default deployment target is Altare Always Free (Docker image + 15 GiB disk): the platform provides HTTPS, the app listens on `0.0.0.0:8080`, and its data folder is mounted at `/data` where `filemost.sqlite` and `files/` live. It does not sleep when idle. Email delivery uses SMTP configured only in the service's environment variables. See [altare-deploy.md](altare-deploy.md).
 
-A self-hosted Docker Compose + Caddy setup is also available; see [railway-deploy.md](railway-deploy.md) and [server-deploy.md](server-deploy.md).
+A self-hosted Docker Compose + Caddy setup is also available; see [server-deploy.md](server-deploy.md). Railway instructions are kept in [railway-deploy.md](railway-deploy.md) as a reference.
 
 ## Current limitations
 

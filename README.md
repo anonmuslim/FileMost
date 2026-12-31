@@ -41,8 +41,9 @@ The Linux job installs the generated `.deb`, checks linked libraries and runs th
 
 ## Security notes
 
-- The API must be exposed over HTTPS. Railway provides HTTPS automatically; the optional self-hosted Caddy setup obtains TLS certificates once the DNS record and public ports are ready.
+- The API must be exposed over HTTPS. Altare provides HTTPS automatically; the optional self-hosted Caddy setup obtains TLS certificates once the DNS record and public ports are ready.
 - Login tokens, pairing codes and email codes are stored hashed on the server.
 - Transfer files are stored privately on the server's data volume and removed after the receiver acknowledges a successful download; abandoned sessions are cleaned up periodically.
 - HTTPS protects traffic between clients and the server, but files are **not end-to-end encrypted** in this version. The server administrator can access files while they are stored there.
 - Keep `.env`, `APP_SECRET`, SMTP credentials and the server's data volume private. Never embed server secrets in Android, Linux or Windows builds.
+ever embed server secrets in Android, Linux or Windows builds.
