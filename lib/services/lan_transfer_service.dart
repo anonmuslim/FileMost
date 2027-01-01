@@ -264,14 +264,14 @@ class LanTransferService {
     }
     base ??= await getApplicationDocumentsDirectory();
     final directory = Directory(
-      '\${base.path}\${Platform.pathSeparator}FileMost',
+      '${base.path}${Platform.pathSeparator}FileMost',
     );
     await directory.create(recursive: true);
     return directory;
   }
 
   static Future<File> _uniqueFile(Directory directory, String name) async {
-    var candidate = File('\${directory.path}\${Platform.pathSeparator}$name');
+    var candidate = File('${directory.path}${Platform.pathSeparator}$name');
     if (!await candidate.exists()) return candidate;
 
     final dot = name.lastIndexOf('.');
@@ -279,7 +279,7 @@ class LanTransferService {
     final extension = dot > 0 ? name.substring(dot) : '';
     for (var index = 1; index < 10000; index++) {
       candidate = File(
-        '\${directory.path}\${Platform.pathSeparator}$stem ($index)$extension',
+        '${directory.path}${Platform.pathSeparator}$stem ($index)$extension',
       );
       if (!await candidate.exists()) return candidate;
     }

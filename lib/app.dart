@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr/qr.dart' as qr;
 import 'services/filemost_api.dart';
 
 import 'app_config.dart';
@@ -575,7 +577,7 @@ class HomePage extends StatelessWidget {
                 ),
                 const SizedBox(height: 13),
                 const Text(
-                  'Лимит облачной передачи на бесплатном хранилище — 50 МБ на файл.',
+                  'Лимит облачной передачи — 1 ГБ на файл.',
                   style: TextStyle(color: _muted, fontSize: 12, height: 1.4),
                   textAlign: TextAlign.center,
                 ),
@@ -653,6 +655,15 @@ class _SendPageState extends State<SendPage> {
     }
   }
 
+  Future<void> _scanQr() async {
+    final scanned = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: (_) => const _QrScanPage()),
+    );
+    if (!mounted || scanned == null) return;
+    _code.text = scanned;
+    await _connect();
+  }
+
   Future<void> _send() async {
     final session = _session;
     if (session == null) {
@@ -685,16 +696,13 @@ class _SendPageState extends State<SendPage> {
         }
         if (length > CloudTransferService.maxFileBytes) {
           throw FormatException(
-            'Файл ${item.name} больше 50 МБ. Для облачной отправки выбери файл поменьше.',
+            'Файл ${item.name} больше 1 ГБ. Для облачной отправки выбери файл поменьше.',
           );
-        }
-        final bytes = await item.readAsBytes();
-        if (bytes.length != length) {
-          throw FormatException('Файл ${item.name} изменился во время чтения.');
         }
         await _service.sendFile(
           sessionId: session.id,
-          bytes: bytes,
+          stream: item.readAsByteStream(),
+          length: length,
           fileName: item.name,
         );
         sent++;
@@ -767,6 +775,16 @@ class _SendPageState extends State<SendPage> {
                           : _connect,
                       child: Text(_connecting ? 'Проверяем…' : 'Подключиться'),
                     ),
+                    if (Platform.isAndroid || Platform.isIOS) ...[
+                      const SizedBox(height: 9),
+                      OutlinedButton.icon(
+                        onPressed: _connecting || _sending || _session != null
+                            ? null
+                            : _scanQr,
+                        icon: const Icon(Icons.qr_code_scanner_rounded),
+                        label: const Text('Сканировать QR-код'),
+                      ),
+                    ],
                     if (_session != null) ...[
                       const SizedBox(height: 9),
                       const Row(
@@ -780,6 +798,17 @@ class _SendPageState extends State<SendPage> {
                                 fontWeight: FontWeight.w700,
                               )),
                         ],
+                      ),
+                      TextButton(
+                        onPressed: _sending
+                            ? null
+                            : () => setState(() {
+                                  _session = null;
+                                  _status =
+                                      'Введи код, который показан на устройстве-получателе.';
+                                  _error = null;
+                                }),
+                        child: const Text('Ввести другой код'),
                       ),
                     ],
                   ],
@@ -871,7 +900,7 @@ class _SendPageState extends State<SendPage> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Для интернет-передачи каждый файл должен быть не больше 50 МБ.',
+                'Для интернет-передачи каждый файл должен быть не больше 1 ГБ.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: _muted, fontSize: 12),
               ),
@@ -1044,6 +1073,18 @@ class _ReceivePageState extends State<ReceivePage> {
                         icon: const Icon(Icons.refresh_rounded),
                         label: const Text('Создать новый код'),
                       ),
+                    if (session != null) ...[
+                      const SizedBox(height: 16),
+                      _QrCode(
+                        data: CloudTransferService.pairingQrData(session.code),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'QR-код можно отсканировать в разделе «Отправить» на телефоне.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: _muted, fontSize: 12),
+                      ),
+                    ],
                     const SizedBox(height: 14),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1130,6 +1171,151 @@ class _ReceivePageState extends State<ReceivePage> {
       ),
     );
   }
+}
+
+class _QrScanPage extends StatefulWidget {
+  const _QrScanPage();
+
+  @override
+  State<_QrScanPage> createState() => _QrScanPageState();
+}
+
+class _QrScanPageState extends State<_QrScanPage> {
+  final MobileScannerController _controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+    formats: const [BarcodeFormat.qrCode],
+  );
+  bool _handled = false;
+
+  @override
+  void dispose() {
+    unawaited(_controller.dispose());
+    super.dispose();
+  }
+
+  void _onDetect(BarcodeCapture capture) {
+    if (_handled) return;
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue;
+      if (raw == null) continue;
+      final code = CloudTransferService.parsePairingCode(raw);
+      if (code != null) {
+        _handled = true;
+        Navigator.of(context).pop(code);
+        return;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        title: const Text('Сканировать QR-код'),
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+      ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          MobileScanner(controller: _controller, onDetect: _onDetect),
+          IgnorePointer(
+            child: Center(
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.white, width: 3),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+            ),
+          ),
+          const Positioned(
+            left: 24,
+            right: 24,
+            bottom: 32,
+            child: Text(
+              'Наведи камеру на QR-код с экрана «Получить»',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QrCode extends StatelessWidget {
+  const _QrCode({required this.data});
+
+  final String data;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = qr.QrCode(
+      payload: qr.QrPayload.fromString(data),
+      errorCorrectLevel: qr.QrErrorCorrectLevel.medium,
+    );
+    return Semantics(
+      label: 'QR-код для подключения',
+      image: true,
+      child: Center(
+        child: Container(
+          width: 200,
+          height: 200,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _line),
+          ),
+          child: CustomPaint(painter: _QrPainter(code)),
+        ),
+      ),
+    );
+  }
+}
+
+class _QrPainter extends CustomPainter {
+  _QrPainter(this.code) : image = qr.QrImage(code);
+
+  final qr.QrCode code;
+  final qr.QrImage image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const quiet = 4;
+    final modules = code.moduleCount + quiet * 2;
+    final module = size.shortestSide / modules;
+    final paint = Paint()
+      ..color = const Color(0xFF111827)
+      ..isAntiAlias = false;
+    for (var row = 0; row < code.moduleCount; row++) {
+      for (var col = 0; col < code.moduleCount; col++) {
+        if (!image.isDark(row, col)) continue;
+        canvas.drawRect(
+          Rect.fromLTWH(
+            (col + quiet) * module,
+            (row + quiet) * module,
+            module + 0.2,
+            module + 0.2,
+          ),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _QrPainter oldDelegate) =>
+      oldDelegate.code != code;
 }
 
 class _Brand extends StatelessWidget {
@@ -1306,5 +1492,8 @@ class _PageIntro extends StatelessWidget {
 String _formatBytes(int bytes) {
   if (bytes < 1024) return '$bytes Б';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} КБ';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} МБ';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} МБ';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} ГБ';
 }

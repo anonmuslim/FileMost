@@ -19,8 +19,27 @@ class PairingSession {
 }
 
 class CloudTransferService {
-  static const int maxFileBytes = 50 * 1000 * 1000;
+  static const int maxFileBytes = 1024 * 1024 * 1024;
   static const int maxTextBytes = 1024 * 1024;
+
+  static String pairingQrData(String code) => 'filemost://pair?code=$code';
+
+  static String? parsePairingCode(String raw) {
+    final text = raw.trim();
+    if (RegExp(r'^\d{6}$').hasMatch(text)) return text;
+    final uri = Uri.tryParse(text);
+    if (uri != null && uri.scheme == 'filemost') {
+      final fromQuery = uri.queryParameters['code'];
+      if (fromQuery != null && RegExp(r'^\d{6}$').hasMatch(fromQuery)) {
+        return fromQuery;
+      }
+      if (uri.pathSegments.isNotEmpty &&
+          RegExp(r'^\d{6}$').hasMatch(uri.pathSegments.last)) {
+        return uri.pathSegments.last;
+      }
+    }
+    return RegExp(r'\b(\d{6})\b').firstMatch(text)?.group(1);
+  }
 
   final FileMostApi _api = FileMostApi.instance;
 
@@ -61,18 +80,20 @@ class CloudTransferService {
 
   Future<void> sendFile({
     required String sessionId,
-    required Uint8List bytes,
+    required Stream<List<int>> stream,
+    required int length,
     required String fileName,
   }) async {
-    if (bytes.length > maxFileBytes) {
+    if (length > maxFileBytes) {
       throw const FormatException(
-        'Лимит интернет-передачи одного файла — 50 МБ.',
+        'Лимит интернет-передачи одного файла — 1 ГБ.',
       );
     }
-    await _api.postBytes(
+    await _api.postStream(
       'v1/sessions/${Uri.encodeComponent(sessionId)}/items',
       query: {'name': safeFilename(fileName)},
-      bytes: bytes,
+      stream: stream,
+      length: length,
     );
   }
 
@@ -101,19 +122,21 @@ class CloudTransferService {
       throw const FormatException('У файла отсутствует идентификатор.');
     }
     final name = safeFilename(item['file_name'] as String? ?? 'file');
-    final bytes = await _api.getBytes(
-      'v1/sessions/${Uri.encodeComponent(sessionId)}'
-      '/items/${Uri.encodeComponent(id)}/download',
-    );
     final directory = await _receiveDirectory();
     final output = await _uniqueFile(directory, name);
-    await output.writeAsBytes(bytes, flush: true);
-
-    // Delete the private cloud copy only after the local file was written.
-    await _api.deleteJson(
+    await _api.downloadToFile(
       'v1/sessions/${Uri.encodeComponent(sessionId)}'
-      '/items/${Uri.encodeComponent(id)}',
+      '/items/${Uri.encodeComponent(id)}/download',
+      output,
     );
+
+    // Best-effort cleanup: a failed DELETE must not duplicate a saved file.
+    try {
+      await _api.deleteJson(
+        'v1/sessions/${Uri.encodeComponent(sessionId)}'
+        '/items/${Uri.encodeComponent(id)}',
+      );
+    } catch (_) {}
     return output.path;
   }
 

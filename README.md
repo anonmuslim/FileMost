@@ -5,7 +5,8 @@ FileMost is a cross-platform file-transfer app for **Android, Linux and Windows*
 ## What is implemented in the client
 
 - Email registration and sign-in using a six-digit one-time code.
-- Six-digit device pairing code (no QR scanner required).
+- Six-digit device pairing code, plus QR pairing (QR is shown on the receiver and can be scanned by the Android/iOS sender; typing the code still works everywhere).
+- Pairing works even when both devices are signed in to the same account.
 - Cloud-relayed sending between different networks.
 - Local-network transfer remains available.
 - Received files are saved in a FileMost folder under Downloads when available, otherwise in app documents.
@@ -16,14 +17,14 @@ FileMost is a cross-platform file-transfer app for **Android, Linux and Windows*
 
 The backend is a Rust service with SQLite metadata and private file storage on the server disk. It handles email codes, account sessions, pairing codes, transfer permissions, uploads, downloads and cleanup.
 
-The service is included in this repository under `server/`. The recommended free deployment is **Railway** (no credit card, persistent `/data` volume, automatic HTTPS): see [docs/railway-deploy.md](docs/railway-deploy.md). A self-hosted Docker Compose + Caddy setup is also documented in [docs/server-deploy.md](docs/server-deploy.md). SMTP credentials are required for email sign-in. GitHub Actions only builds and tests the project; it does not host the API or relay files.
+The service is included in this repository under `server/`. The current free deployment is **blitz.cloud** (no card, Docker image, HTTPS, `/data` kept folder, sleeps after 30 minutes idle): see [docs/blitz-deploy.md](docs/blitz-deploy.md). **Altare Always Free** (always on) is documented in [docs/altare-deploy.md](docs/altare-deploy.md), and a self-hosted Docker Compose + Caddy setup in [docs/server-deploy.md](docs/server-deploy.md). SMTP credentials are required for email sign-in. GitHub Actions builds/tests the project and publishes the Docker image; it does not host the API or relay files.
 
 ## Internet transfer model and limits
 
 Transfers between different networks use an HTTPS relay: the sender uploads to FileMost Server and the recipient downloads the file. This is not peer-to-peer WebRTC.
 
-- Maximum file size is 50 MB by default.
-- Pairing codes expire after 10 minutes and can be used once.
+- Maximum file size is 1 GB by default (`MAX_FILE_BYTES`, up to 1 GiB in the client), with streaming upload/download so large files do not load into server memory.
+- Pairing codes expire after 10 minutes and can be used once; both devices may use the same account.
 - A paired transfer session lasts up to 24 hours.
 - Login codes expire after 10 minutes and are limited to five verification attempts.
 - The receiver should keep the Receive screen open until files arrive.

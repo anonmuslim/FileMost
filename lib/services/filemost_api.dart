@@ -26,8 +26,8 @@ class FileMostApi {
 
   final HttpClient _http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 20)
-    ..idleTimeout = const Duration(seconds: 30)
-    ..userAgent = 'FileMost/0.4';
+    ..idleTimeout = const Duration(minutes: 2)
+    ..userAgent = 'FileMost/0.5';
 
   String? _token;
   String? _email;
@@ -142,10 +142,78 @@ class FileMostApi {
     await _request('POST', path, query: query, rawBody: bytes);
   }
 
+  Future<void> postStream(
+    String path, {
+    required Map<String, String> query,
+    required Stream<List<int>> stream,
+    required int length,
+  }) async {
+    await _request(
+      'POST',
+      path,
+      query: query,
+      rawStream: stream,
+      contentLength: length,
+      requestTimeout: const Duration(minutes: 30),
+    );
+  }
+
   Future<Uint8List> getBytes(String path) async {
     final result = await _request('GET', path, expectBytes: true);
     if (result is Uint8List) return result;
     throw const FileMostApiException('Сервер не вернул файл.');
+  }
+
+  Future<void> downloadToFile(String path, File output) async {
+    final uri = _buildUri(path, null);
+    try {
+      final request = await _http.openUrl('GET', uri).timeout(
+            const Duration(seconds: 30),
+          );
+      request.headers.set(HttpHeaders.acceptHeader, '*/*');
+      if (_token != null) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $_token',
+        );
+      }
+      final response = await request.close().timeout(
+            const Duration(minutes: 30),
+          );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final buffer = await response.fold<BytesBuilder>(
+          BytesBuilder(copy: false),
+          (builder, chunk) => builder..add(chunk),
+        ).timeout(const Duration(minutes: 3));
+        throw _errorFrom(response.statusCode, buffer.takeBytes());
+      }
+      final sink = output.openWrite();
+      try {
+        await sink.addStream(response).timeout(const Duration(minutes: 30));
+        await sink.flush();
+        await sink.close();
+      } catch (_) {
+        try {
+          await sink.close();
+        } catch (_) {}
+        try {
+          if (await output.exists()) await output.delete();
+        } catch (_) {}
+        rethrow;
+      }
+    } on FileMostApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const FileMostApiException(
+        'Сервер не ответил вовремя. Проверьте подключение.',
+      );
+    } on SocketException {
+      throw const FileMostApiException(
+        'Не удаётся подключиться к FileMost Server.',
+      );
+    } on HttpException catch (error) {
+      throw FileMostApiException('Ошибка сети: ${error.message}');
+    }
   }
 
   Future<Map<String, dynamic>> deleteJson(String path) async {
@@ -172,8 +240,11 @@ class FileMostApi {
     Map<String, String>? query,
     Map<String, dynamic>? jsonBody,
     Uint8List? rawBody,
+    Stream<List<int>>? rawStream,
+    int? contentLength,
     bool authenticatedRequest = true,
     bool expectBytes = false,
+    Duration requestTimeout = const Duration(minutes: 3),
   }) async {
     final uri = _buildUri(path, query);
     try {
@@ -192,30 +263,28 @@ class FileMostApi {
       }
       if (jsonBody != null) {
         request.headers.contentType = ContentType.json;
-        request.add(utf8.encode(jsonEncode(jsonBody)));
+        final body = utf8.encode(jsonEncode(jsonBody));
+        request.contentLength = body.length;
+        request.add(body);
       } else if (rawBody != null) {
         request.headers.contentType = ContentType.binary;
+        request.contentLength = rawBody.length;
         request.add(rawBody);
+      } else if (rawStream != null) {
+        request.headers.contentType = ContentType.binary;
+        if (contentLength != null) request.contentLength = contentLength;
+        await request.addStream(rawStream).timeout(requestTimeout);
       }
 
-      final response = await request.close().timeout(const Duration(minutes: 3));
+      final response = await request.close().timeout(requestTimeout);
       final buffer = await response.fold<BytesBuilder>(
         BytesBuilder(copy: false),
         (builder, chunk) => builder..add(chunk),
-      ).timeout(const Duration(minutes: 3));
+      ).timeout(requestTimeout);
       final bytes = buffer.takeBytes();
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        var message = 'Ошибка FileMost Server (${response.statusCode}).';
-        try {
-          final payload = jsonDecode(utf8.decode(bytes));
-          if (payload is Map && payload['error'] is String) {
-            message = payload['error'] as String;
-          }
-        } catch (_) {
-          // Keep the readable status message for non-JSON responses.
-        }
-        throw FileMostApiException(message, statusCode: response.statusCode);
+        throw _errorFrom(response.statusCode, bytes);
       }
 
       if (expectBytes ||
@@ -241,6 +310,23 @@ class FileMostApi {
     } on HttpException catch (error) {
       throw FileMostApiException('Ошибка сети: ${error.message}');
     }
+  }
+
+  FileMostApiException _errorFrom(int statusCode, List<int> bytes) {
+    var message = 'Ошибка FileMost Server ($statusCode).';
+    try {
+      final payload = jsonDecode(utf8.decode(bytes));
+      if (payload is Map && payload['error'] is String) {
+        message = payload['error'] as String;
+      }
+    } catch (_) {
+      if (statusCode == 413) {
+        message = 'Файл больше разрешённого лимита.';
+      } else if (statusCode == 503) {
+        message = 'Сервер запускается или временно недоступен. Повторите через минуту.';
+      }
+    }
+    return FileMostApiException(message, statusCode: statusCode);
   }
 
   Map<String, dynamic> _asMap(dynamic value) {

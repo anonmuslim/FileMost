@@ -2,7 +2,7 @@
 
 FileMost has two transfer routes:
 
-- **Internet transfer:** sign in with email, open Получить on the receiving device and share its six-digit code. On the sending device choose Отправить and enter that code. This route uses the self-hosted FileMost Server and works across different networks once the server is deployed.
+- **Internet transfer:** sign in with email, open Получить on the receiving device and share its six-digit code (or let the Android/iOS sender scan the QR code shown there). On the sending device choose Отправить and enter that code. This route uses the self-hosted FileMost Server and works across different networks once the server is deployed. Both devices may be signed in to the same account.
 - **Local-network transfer:** both devices can use the LAN receiver on the same trusted Wi-Fi network. The receiving device shows its local connection details; the sender uses the displayed FileMost connection code.
 
 Received files are placed in Downloads/FileMost when the platform exposes a writable Downloads directory. On platforms where that is not available, FileMost uses its application documents folder.

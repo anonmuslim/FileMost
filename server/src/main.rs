@@ -7,6 +7,7 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use futures_util::StreamExt;
 use hmac::{Hmac, Mac};
 use lettre::{
     message::Mailbox,
@@ -28,7 +29,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
-use tokio::{fs, net::TcpListener, time::{sleep, Duration}};
+use tokio::{fs, io::AsyncWriteExt, net::TcpListener, time::{sleep, Duration}};
+use tokio_util::io::ReaderStream;
 use tower_http::{cors::CorsLayer, limit::RequestBodyLimitLayer};
 use uuid::Uuid;
 
@@ -162,8 +164,13 @@ async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<User, Api
     Ok(User { id: row.try_get("id").map_err(|_| ApiError::internal())?, email: row.try_get("email").map_err(|_| ApiError::internal())? })
 }
 
-async fn health() -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "ok": true, "service": "FileMost Server", "api": 1 }))
+async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "ok": true,
+        "service": "FileMost Server",
+        "api": 1,
+        "max_file_bytes": state.max_file_bytes
+    }))
 }
 
 async fn request_email_code(
@@ -365,8 +372,7 @@ async fn join_pairing(
         .bind(code_hash).bind(timestamp).fetch_optional(&state.db).await.map_err(|_| ApiError::internal())?
         .ok_or_else(|| ApiError::missing("Код неверный, уже использован или истёк."))?;
     let id: String = session.try_get("id").map_err(|_| ApiError::internal())?;
-    let receiver_id: String = session.try_get("receiver_id").map_err(|_| ApiError::internal())?;
-    if receiver_id == user.id { return Err(ApiError::bad("Нельзя подключиться к собственному коду.")); }
+    // The same account may be signed in on several devices and pair with itself.
     let expires_at = timestamp + 24 * 60 * 60;
     let updated = sqlx::query("UPDATE pairing_sessions SET sender_id=?, status='active', expires_at=? WHERE id=? AND sender_id IS NULL AND status='waiting' AND expires_at>?")
         .bind(&user.id).bind(expires_at).bind(&id).bind(timestamp)
@@ -453,27 +459,59 @@ async fn upload_item(
     if sender_id.as_deref() != Some(&user.id) || status != "active" || expires_at <= now() {
         return Err(ApiError::forbidden("Это устройство не является отправителем активного сеанса."));
     }
-    let bytes = to_bytes(body, state.max_file_bytes).await
-        .map_err(|_| ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "Файл больше разрешённого лимита."))?;
-    if bytes.is_empty() { return Err(ApiError::bad("Нельзя отправить пустой файл.")); }
     let file_name = safe_filename(query.name.as_deref().unwrap_or("file"));
     let id = Uuid::new_v4().to_string();
     let storage_name = format!("{id}.bin");
     let path = state.storage.join(&storage_name);
-    fs::write(&path, &bytes).await.map_err(|_| ApiError::internal())?;
+
+    let mut file = fs::File::create(&path).await.map_err(|_| ApiError::internal())?;
+    let mut stream = body.into_data_stream();
+    let mut total = 0usize;
+    let too_large = || ApiError::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        format!("Файл больше разрешённого лимита ({} МБ).", state.max_file_bytes / (1024 * 1024)),
+    );
+    while let Some(chunk) = stream.next().await {
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            Err(_) => {
+                let _ = fs::remove_file(&path).await;
+                return Err(ApiError::bad("Не удалось принять файл. Повторите отправку."));
+            }
+        };
+        total += chunk.len();
+        if total > state.max_file_bytes {
+            drop(file);
+            let _ = fs::remove_file(&path).await;
+            return Err(too_large());
+        }
+        if let Err(_) = file.write_all(&chunk).await {
+            let _ = fs::remove_file(&path).await;
+            return Err(ApiError::internal());
+        }
+    }
+    if let Err(_) = file.flush().await {
+        let _ = fs::remove_file(&path).await;
+        return Err(ApiError::internal());
+    }
+    drop(file);
+    if total == 0 {
+        let _ = fs::remove_file(&path).await;
+        return Err(ApiError::bad("Нельзя отправить пустой файл."));
+    }
     let timestamp = now();
     let result = sqlx::query("INSERT INTO transfer_items(id,session_id,sender_id,file_name,bytes,storage_name,created_at) VALUES(?,?,?,?,?,?,?)")
         .bind(&id).bind(&session_id).bind(&user.id).bind(&file_name)
-        .bind(bytes.len() as i64).bind(&storage_name).bind(timestamp)
+        .bind(total as i64).bind(&storage_name).bind(timestamp)
         .execute(&state.db).await;
     if result.is_err() {
-        let _ = fs::remove_file(path).await;
+        let _ = fs::remove_file(&path).await;
         return Err(ApiError::internal());
     }
     Ok(Json(TransferItem {
         id,
         file_name,
-        bytes: bytes.len() as i64,
+        bytes: total as i64,
         created_at: timestamp,
     }))
 }
@@ -496,12 +534,15 @@ async fn download_item(
         .bind(&item_id).bind(&session_id).fetch_optional(&state.db).await.map_err(|_| ApiError::internal())?
         .ok_or_else(|| ApiError::missing("Файл уже получен или удалён."))?;
     let storage_name: String = item.try_get("storage_name").map_err(|_| ApiError::internal())?;
-    let bytes = fs::read(state.storage.join(storage_name)).await.map_err(|_| ApiError::missing("Файл больше недоступен на сервере."))?;
+    let file = fs::File::open(state.storage.join(storage_name)).await
+        .map_err(|_| ApiError::missing("Файл больше недоступен на сервере."))?;
+    let length = file.metadata().await.map_err(|_| ApiError::internal())?.len();
     Ok(Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CONTENT_LENGTH, length)
         .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(bytes))
+        .body(Body::from_stream(ReaderStream::new(file)))
         .map_err(|_| ApiError::internal())?)
 }
 
@@ -576,6 +617,16 @@ fn create_app(state: AppState) -> Router {
         .with_state(state)
 }
 
+const DEFAULT_MAX_FILE_BYTES: usize = 1024 * 1024 * 1024;
+// 50000000 was the old default; deployments that still carry it get the new limit.
+const LEGACY_MAX_FILE_BYTES: usize = 50_000_000;
+
+fn max_file_bytes_from_env(raw: Option<&str>) -> anyhow::Result<usize> {
+    let Some(text) = raw else { return Ok(DEFAULT_MAX_FILE_BYTES); };
+    let value: usize = text.trim().parse()?;
+    Ok(if value == LEGACY_MAX_FILE_BYTES { DEFAULT_MAX_FILE_BYTES } else { value })
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -602,7 +653,7 @@ async fn main() -> anyhow::Result<()> {
         db,
         secret,
         storage,
-        max_file_bytes: env::var("MAX_FILE_BYTES").unwrap_or_else(|_| "50000000".into()).parse()?,
+        max_file_bytes: max_file_bytes_from_env(env::var("MAX_FILE_BYTES").ok().as_deref())?,
     };
     tokio::spawn(cleanup_loop(state.clone()));
 
@@ -698,6 +749,14 @@ mod tests {
         assert_eq!(parse_mailbox("\"FileMost <user@gmail.com>\"").unwrap().email.to_string(), "user@gmail.com");
         assert_eq!(parse_mailbox("'user@gmail.com'").unwrap().email.to_string(), "user@gmail.com");
         assert!(parse_mailbox("FileMost <user@gmail.com").is_err());
+    }
+
+    #[test]
+    fn file_limit_defaults_and_migrates_old_default() {
+        assert_eq!(max_file_bytes_from_env(None).unwrap(), DEFAULT_MAX_FILE_BYTES);
+        assert_eq!(max_file_bytes_from_env(Some("50000000")).unwrap(), DEFAULT_MAX_FILE_BYTES);
+        assert_eq!(max_file_bytes_from_env(Some(" 104857600 ")).unwrap(), 104_857_600);
+        assert!(max_file_bytes_from_env(Some("abc")).is_err());
     }
 
     #[tokio::test]
@@ -834,5 +893,74 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn same_account_can_pair_and_transfer_between_devices() {
+        let (state, _dir) = test_state().await;
+        let app = create_app(state.clone());
+        let token = seed_user(&state, "same@example.com", "123456").await;
+
+        let created = app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/pairings")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::OK);
+        let created_body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(created.into_body(), 4096).await.unwrap()).unwrap();
+        let code = created_body["code"].as_str().unwrap().to_string();
+        let session_id = created_body["session_id"].as_str().unwrap().to_string();
+
+        let joined = app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/pairings/join")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::json!({ "code": code }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(joined.status(), StatusCode::OK);
+
+        let upload_uri = format!("/v1/sessions/{session_id}/items?name=payload.bin");
+        let uploaded = app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(&upload_uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::from(vec![7u8; 900]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(uploaded.status(), StatusCode::OK);
+        let item: serde_json::Value =
+            serde_json::from_slice(&to_bytes(uploaded.into_body(), 4096).await.unwrap()).unwrap();
+        let item_id = item["id"].as_str().unwrap();
+
+        let download = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/v1/sessions/{session_id}/items/{item_id}/download"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(download.status(), StatusCode::OK);
+        assert_eq!(to_bytes(download.into_body(), 2048).await.unwrap().len(), 900);
     }
 }

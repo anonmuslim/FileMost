@@ -2,13 +2,19 @@
 
 Self-hosted API used by every FileMost client (Android, Linux, Windows). It replaces Supabase Auth, Edge Functions, Postgres metadata and Storage with one Rust service, SQLite and private disk storage.
 
-## Deploy on Altare Always Free (recommended)
+## Deploy on blitz.cloud Free (current deployment)
 
 CI publishes `ghcr.io/anonmuslim/filemost:latest` from `server/Dockerfile` (or build locally).
-In Altare Console create a Docker image app: image `ghcr.io/anonmuslim/filemost:latest`,
-port `8080`, data folder `/data`, variable `BIND=0.0.0.0:8080` plus `APP_SECRET` and
-SMTP variables. Use the automatic `https://<app>.go.altare.global` address.
-SQLite and uploaded files live under `/data` and persist across redeploys. See
+In blitz.cloud create a Docker image app from `ghcr.io/anonmuslim/filemost:latest`, port
+`8080`, kept folder `/data`, variables `BIND=0.0.0.0:8080`, `APP_SECRET` and SMTP settings.
+The free plan has no card, HTTPS on `https://<app>.<account>.prod.page`, and sleeps after 30
+minutes idle. SQLite and uploaded files live under `/data`. See
+[docs/blitz-deploy.md](../docs/blitz-deploy.md).
+
+## Deploy on Altare Always Free (always on)
+
+Same image, port `8080`, data folder `/data`, same variables, HTTPS address
+`https://<app>.go.altare.global`. It does not sleep. See
 [docs/altare-deploy.md](../docs/altare-deploy.md). Railway instructions are kept in
 [docs/railway-deploy.md](../docs/railway-deploy.md) as a reference.
 
@@ -35,7 +41,8 @@ The API sends six-digit one-time codes through SMTP. Use a provider account inte
 - Login tokens expire after 30 days and are stored hashed in SQLite.
 - Pairing codes expire after 10 minutes, can be claimed once, and are throttled.
 - Paired transfer sessions last up to 24 hours.
-- One file is limited to 50 MB by default.
+- One file is limited to 1 GiB by default (`MAX_FILE_BYTES`); uploads and downloads are streamed, not buffered in memory.
+- `/health` includes `max_file_bytes` so clients can show the active limit.
 - Uploaded files are private on the server disk and removed after receiver acknowledgement.
 - Abandoned session data is cleaned hourly.
 

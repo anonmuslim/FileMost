@@ -22,7 +22,7 @@ Railway Free: `$0/мес`, `$5` кредитов использования ка
    - `APP_SECRET` — случайная строка не короче 32 символов (например `openssl rand -hex 32`).
    - `SMTP_HOST`, `SMTP_PORT` (по умолчанию 587; 465 = implicit TLS), `SMTP_USERNAME`,
      `SMTP_PASSWORD`, `SMTP_FROM` — данные SMTP для отправки кодов входа.
-   - `MAX_FILE_BYTES=50000000` (необязательно).
+   - `MAX_FILE_BYTES=1073741824` (необязательно; по умолчанию 1 GiB).
    - `BIND` и `PORT` задавать не нужно: приложение само слушает `0.0.0.0:$PORT`.
 4. Откройте **Settings → Volumes → New Volume**:
    - Mount Path: `/data` (именно сюда по умолчанию пишутся `filemost.sqlite` и `files/`).

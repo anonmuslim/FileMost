@@ -16,7 +16,7 @@ Matador (community-чат Altare) и номер телефона до перво
 
 1. Зарегистрируйтесь на https://altare.gg (есть вход через GitHub), привяжите аккаунт
    Matador и телефон в консоли.
-2. Дождитесь, пока GitHub Actions (`Build FileMost`) соберёт и发布т Docker-образ
+2. Дождитесь, пока GitHub Actions (`Build FileMost`) соберёт и опубликует Docker-образ
    `ghcr.io/anonmuslim/filemost:latest` из `server/Dockerfile` (ветка `main`).
    Образ публичный, registry login не нужен.
 3. В консоли Altare: **Apps → New app → Docker image**:
@@ -31,7 +31,7 @@ Matador (community-чат Altare) и номер телефона до перво
      - `APP_SECRET` — случайная строка не короче 32 символов (`openssl rand -hex 32`)
      - `SMTP_HOST`, `SMTP_PORT` (587 STARTTLS или 465 TLS), `SMTP_USERNAME`,
        `SMTP_PASSWORD`, `SMTP_FROM` — данные SMTP для кодов входа
-     - `MAX_FILE_BYTES=50000000` (необязательно)
+     - `MAX_FILE_BYTES=1073741824` (необязательно; по умолчанию 1 GiB)
 4. Проверьте `https://<app>.go.altare.global/health` → `{"ok":true,...}`.
 5. Скопируйте HTTPS-адрес (без завершающего `/`) в GitHub Actions → Settings → Secrets →
    `FILEMOST_SERVER_URL` и перезапустите workflow, чтобы адрес был вшит во все три клиента.
@@ -47,7 +47,7 @@ Matador (community-чат Altare) и номер телефона до перво
 
 ## Проверка после развёртывания
 
-- `GET /health` → `{"ok":true,"service":"FileMost Server","api":1}`.
+- `GET /health` → `{"ok":true,"service":"FileMost Server","api":1,"max_file_bytes":1073741824}`.
 - Вход по коду с почты, `POST /v1/pairings` на получателе, `POST /v1/pairings/join` на отправителе.
 - Загрузка и скачивание файла; после подтверждения скачивания сервер удаляет файл.
 - Редеплой образа: база и файлы остаются в data folder `/data`.
