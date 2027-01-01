@@ -213,13 +213,21 @@ async fn request_email_code(
     })))
 }
 
+fn parse_mailbox(value: &str) -> anyhow::Result<Mailbox> {
+    // env UIs sometimes wrap values in quotes; lettre rejects "Name <addr>" as-is.
+    let cleaned = value.trim().trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace());
+    cleaned.parse().map_err(|_| anyhow::anyhow!("expected user@example.com or Name <user@example.com>"))
+}
+
 async fn send_email_code(email: &str, code: &str) -> anyhow::Result<()> {
     let host = env::var("SMTP_HOST")?;
     let port: u16 = env::var("SMTP_PORT").unwrap_or_else(|_| "587".into()).parse()?;
     let username = env::var("SMTP_USERNAME")?;
     let password = env::var("SMTP_PASSWORD")?;
-    let from: Mailbox = env::var("SMTP_FROM")?.parse()?;
-    let to: Mailbox = email.parse()?;
+    let from = parse_mailbox(&env::var("SMTP_FROM")?)
+        .map_err(|e| anyhow::anyhow!("SMTP_FROM is invalid: {e}"))?;
+    let to = parse_mailbox(email)
+        .map_err(|e| anyhow::anyhow!("recipient email is invalid: {e}"))?;
     let message = Message::builder()
         .from(from)
         .to(to)
@@ -683,6 +691,13 @@ mod tests {
         assert_eq!(parse_email(" User@Example.COM ").unwrap(), "user@example.com");
         assert!(parse_email("not-an-email").is_err());
         assert!(parse_email("@example.com").is_err());
+    }
+    #[test]
+    fn mailboxes_tolerate_quotes_and_display_names() {
+        assert_eq!(parse_mailbox("FileMost <user@gmail.com>").unwrap().email.to_string(), "user@gmail.com");
+        assert_eq!(parse_mailbox("\"FileMost <user@gmail.com>\"").unwrap().email.to_string(), "user@gmail.com");
+        assert_eq!(parse_mailbox("'user@gmail.com'").unwrap().email.to_string(), "user@gmail.com");
+        assert!(parse_mailbox("FileMost <user@gmail.com").is_err());
     }
 
     #[tokio::test]
