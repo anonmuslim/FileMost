@@ -968,6 +968,7 @@ class _ReceivePageState extends State<ReceivePage> {
       setState(() {
         _session = session;
         _creating = false;
+        _error = null;
       });
       _timer = Timer.periodic(
         const Duration(seconds: 3),
@@ -988,7 +989,18 @@ class _ReceivePageState extends State<ReceivePage> {
     if (session == null || _polling) return;
     _polling = true;
     try {
-      final info = await _service.getSession(session.id);
+      final Map<String, dynamic> info;
+      try {
+        info = await _service.getSession(session.id);
+      } on FileMostApiException catch (error) {
+        // The code expired before anyone joined: ask the server for a new one.
+        if (error.statusCode == 404) {
+          _polling = false;
+          await _create();
+          return;
+        }
+        rethrow;
+      }
       final connected = info['sender_id'] != null;
       if (mounted && connected != _senderConnected) {
         setState(() => _senderConnected = connected);

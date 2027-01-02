@@ -41,11 +41,18 @@ jobs:
           source = manifest.read_text(encoding="utf-8")
           if "<application" not in source:
               raise SystemExit("Android manifest has no application element")
-          permission = "android.permission.INTERNET"
-          if permission not in source:
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+          ]
+          missing = [p for p in permissions if p not in source]
+          if missing:
+              tags = "\n    ".join(
+                  f'<uses-permission android:name="{p}" />' for p in missing
+              )
               source = source.replace(
                   "<application",
-                  f'<uses-permission android:name="{permission}" />\n    <application',
+                  f"{tags}\n    <application",
                   1,
               )
           manifest.write_text(source, encoding="utf-8")
