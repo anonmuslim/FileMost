@@ -43,7 +43,7 @@ Railway Free: `$0/мес`, `$5` кредитов использования ка
 
 ## Проверка после развёртывания
 
-- `GET /health` → `{"ok":true,"service":"FileMost Server","api":1}`.
+- `GET /health` → `{"ok":true,"service":"FileMost Server","version":"0.5.0","api":1,"max_file_bytes":1073741824}`.
 - Вход по коду с почты, `POST /v1/pairings` на получателе, `POST /v1/pairings/join` на отправителе.
 - Загрузка и скачивание файла; после подтверждения скачивания сервер удаляет файл.
 - Перезапуск сервиса (Redeploy): база и файлы остаются на томе `/data`.

@@ -114,7 +114,15 @@ class _AuthGate extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: FileMostApi.authenticated,
       builder: (context, isAuthenticated, _) {
-        return isAuthenticated ? const HomePage() : const _EmailCodePage();
+        if (!isAuthenticated) {
+          // A session can expire while Send/Receive is open; return to sign-in.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!context.mounted) return;
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          });
+          return const _EmailCodePage();
+        }
+        return const HomePage();
       },
     );
   }

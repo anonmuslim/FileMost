@@ -42,18 +42,23 @@ class FileMostApi {
     if (_token != null && AppConfig.isConfigured) {
       try {
         await getJson('v1/auth/me');
-      } on FileMostApiException catch (error) {
-        if (error.statusCode == 401) {
-          await preferences.remove('filemost_auth_token');
-          await preferences.remove('filemost_auth_email');
-          _token = null;
-          _email = null;
-        }
       } catch (_) {
-        // Keep the cached session when the server is temporarily unreachable.
+        // A 401 already cleared the session in _request; keep the cached
+        // session when the server is temporarily unreachable.
       }
     }
     authenticated.value = isAuthenticated;
+  }
+
+  Future<void> _clearSession() async {
+    _token = null;
+    _email = null;
+    authenticated.value = false;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.remove('filemost_auth_token');
+      await preferences.remove('filemost_auth_email');
+    } catch (_) {}
   }
 
   Future<void> requestEmailCode(String emailAddress) async {
@@ -185,6 +190,9 @@ class FileMostApi {
           BytesBuilder(copy: false),
           (builder, chunk) => builder..add(chunk),
         ).timeout(const Duration(minutes: 3));
+        if (response.statusCode == 401 && _token != null) {
+          await _clearSession();
+        }
         throw _errorFrom(response.statusCode, buffer.takeBytes());
       }
       final sink = output.openWrite();
@@ -284,6 +292,9 @@ class FileMostApi {
       final bytes = buffer.takeBytes();
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (response.statusCode == 401 && authenticatedRequest && _token != null) {
+          await _clearSession();
+        }
         throw _errorFrom(response.statusCode, bytes);
       }
 

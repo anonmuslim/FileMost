@@ -47,7 +47,7 @@ Matador (community-чат Altare) и номер телефона до перво
 
 ## Проверка после развёртывания
 
-- `GET /health` → `{"ok":true,"service":"FileMost Server","api":1,"max_file_bytes":1073741824}`.
+- `GET /health` → `{"ok":true,"service":"FileMost Server","version":"0.5.0","api":1,"max_file_bytes":1073741824}`.
 - Вход по коду с почты, `POST /v1/pairings` на получателе, `POST /v1/pairings/join` на отправителе.
 - Загрузка и скачивание файла; после подтверждения скачивания сервер удаляет файл.
 - Редеплой образа: база и файлы остаются в data folder `/data`.

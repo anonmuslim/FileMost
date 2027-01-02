@@ -8,7 +8,7 @@ FileMost is a cross-platform file-transfer app for **Android, Linux and Windows*
 - Six-digit device pairing code, plus QR pairing (QR is shown on the receiver and can be scanned by the Android/iOS sender; typing the code still works everywhere).
 - Pairing works even when both devices are signed in to the same account.
 - Cloud-relayed sending between different networks.
-- Local-network transfer remains available.
+- Local-network transfer service is implemented in `lib/services/lan_transfer_service.dart` (covered by tests; the current screens use the internet transfer flow).
 - Received files are saved in a FileMost folder under Downloads when available, otherwise in app documents.
 - Light Material 3 interface.
 - One shared Flutter client codebase and one API contract for Android, Linux and Windows.
@@ -23,7 +23,7 @@ The service is included in this repository under `server/`. The current free dep
 
 Transfers between different networks use an HTTPS relay: the sender uploads to FileMost Server and the recipient downloads the file. This is not peer-to-peer WebRTC.
 
-- Maximum file size is 1 GB by default (`MAX_FILE_BYTES`, up to 1 GiB in the client), with streaming upload/download so large files do not load into server memory.
+- Maximum file size is 1 GB by default (`MAX_FILE_BYTES`, up to 1 GiB in the client), with streaming upload/download so large files do not load into server memory. The actual maximum can be lower on hosts with a proxy upload cap (for example Cloudflare-fronted hosts often cap one request near 100 MB); use a direct/self-hosted server for larger files.
 - Pairing codes expire after 10 minutes and can be used once; both devices may use the same account.
 - A paired transfer session lasts up to 24 hours.
 - Login codes expire after 10 minutes and are limited to five verification attempts.
@@ -47,4 +47,3 @@ The Linux job installs the generated `.deb`, checks linked libraries and runs th
 - Transfer files are stored privately on the server's data volume and removed after the receiver acknowledges a successful download; abandoned sessions are cleaned up periodically.
 - HTTPS protects traffic between clients and the server, but files are **not end-to-end encrypted** in this version. The server administrator can access files while they are stored there.
 - Keep `.env`, `APP_SECRET`, SMTP credentials and the server's data volume private. Never embed server secrets in Android, Linux or Windows builds.
-ever embed server secrets in Android, Linux or Windows builds.

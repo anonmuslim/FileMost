@@ -1,6 +1,6 @@
 # FileMost on one local network and across the internet
 
-FileMost has two transfer routes:
+FileMost has a LAN service in `lib/services/lan_transfer_service.dart` and an internet transfer flow in the app. The current screens use the internet transfer flow; the LAN service is kept for future UI wiring and is covered by `test/lan_transfer_service_test.dart`.
 
 - **Internet transfer:** sign in with email, open Получить on the receiving device and share its six-digit code (or let the Android/iOS sender scan the QR code shown there). On the sending device choose Отправить and enter that code. This route uses the self-hosted FileMost Server and works across different networks once the server is deployed. Both devices may be signed in to the same account.
 - **Local-network transfer:** both devices can use the LAN receiver on the same trusted Wi-Fi network. The receiving device shows its local connection details; the sender uses the displayed FileMost connection code.

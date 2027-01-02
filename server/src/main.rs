@@ -168,6 +168,7 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "ok": true,
         "service": "FileMost Server",
+        "version": env!("CARGO_PKG_VERSION"),
         "api": 1,
         "max_file_bytes": state.max_file_bytes
     }))
@@ -569,21 +570,25 @@ async fn delete_item(
 
 async fn cleanup_loop(state: AppState) {
     loop {
+        cleanup_once(&state).await;
         sleep(Duration::from_secs(3600)).await;
-        let timestamp = now();
-        if let Ok(rows) = sqlx::query(
-            "SELECT i.storage_name FROM transfer_items i JOIN pairing_sessions s ON s.id=i.session_id WHERE s.expires_at<=?"
-        ).bind(timestamp).fetch_all(&state.db).await {
-            for row in rows {
-                if let Ok(name) = row.try_get::<String, _>("storage_name") {
-                    let _ = fs::remove_file(state.storage.join(name)).await;
-                }
+    }
+}
+
+async fn cleanup_once(state: &AppState) {
+    let timestamp = now();
+    if let Ok(rows) = sqlx::query(
+        "SELECT i.storage_name FROM transfer_items i JOIN pairing_sessions s ON s.id=i.session_id WHERE s.expires_at<=?"
+    ).bind(timestamp).fetch_all(&state.db).await {
+        for row in rows {
+            if let Ok(name) = row.try_get::<String, _>("storage_name") {
+                let _ = fs::remove_file(state.storage.join(name)).await;
             }
         }
-        let _ = sqlx::query("DELETE FROM pairing_sessions WHERE expires_at<=?").bind(timestamp).execute(&state.db).await;
-        let _ = sqlx::query("DELETE FROM email_codes WHERE expires_at<=?").bind(timestamp).execute(&state.db).await;
-        let _ = sqlx::query("DELETE FROM auth_tokens WHERE expires_at<=?").bind(timestamp).execute(&state.db).await;
     }
+    let _ = sqlx::query("DELETE FROM pairing_sessions WHERE expires_at<=?").bind(timestamp).execute(&state.db).await;
+    let _ = sqlx::query("DELETE FROM email_codes WHERE expires_at<=?").bind(timestamp).execute(&state.db).await;
+    let _ = sqlx::query("DELETE FROM auth_tokens WHERE expires_at<=?").bind(timestamp).execute(&state.db).await;
 }
 
 const SCHEMA: &[&str] = &[
@@ -963,5 +968,28 @@ mod tests {
             .unwrap();
         assert_eq!(download.status(), StatusCode::OK);
         assert_eq!(to_bytes(download.into_body(), 2048).await.unwrap().len(), 900);
+    }
+
+    #[tokio::test]
+    async fn cleanup_removes_expired_session_files() {
+        let (state, _dir) = test_state().await;
+        let old = now() - 10;
+        sqlx::query("INSERT INTO users(id,email,created_at) VALUES('u1','old@example.com',?)")
+            .bind(old).execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO pairing_sessions(id,code_hash,receiver_id,status,expires_at,created_at) VALUES('s1','h','u1','active',?,?)")
+            .bind(old).bind(old).execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO transfer_items(id,session_id,sender_id,file_name,bytes,storage_name,created_at) VALUES('i1','s1','u1','old.txt',3,'old.bin',?)")
+            .bind(old).execute(&state.db).await.unwrap();
+        let path = state.storage.join("old.bin");
+        fs::write(&path, b"old").await.unwrap();
+
+        cleanup_once(&state).await;
+
+        assert!(!path.exists());
+        let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pairing_sessions")
+            .fetch_one(&state.db).await.unwrap();
+        let items: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM transfer_items")
+            .fetch_one(&state.db).await.unwrap();
+        assert_eq!((sessions, items), (0, 0));
     }
 }
